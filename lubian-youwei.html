@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f5fbf">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="路邊有位">
+<meta name="format-detection" content="telephone=no">
 <title>路邊有位</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,13 +20,15 @@
    COLOUR／TYPE：標誌藍 #1f5fbf；Noto Sans TC
    LAYOUT：上：搜尋列＋車種；下：可拖曳的清單抽屜，詳情也在抽屜裡顯示 */
 :root{color-scheme:light dark;
---bg:light-dark(#f4f6f9,#0f141b);--card:light-dark(#fff,#18202b);--ink:light-dark(#121821,#e9eef5);
---mute:light-dark(#5d6878,#9aa6b6);--line:light-dark(#e3e7ee,#2a3442);--soft:light-dark(#eef1f6,#222b37);
+--bg:#f4f6f9;--card:#fff;--ink:#121821;--mute:#5d6878;--line:#e3e7ee;--soft:#eef1f6;
 --blue:#1f5fbf;--free:#18a058;--few:#e8930c;--full:#d03050;--none:#8a94a3;
 --sh:220px;--safeT:max(8px,env(safe-area-inset-top))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* 深色模式（不用 light-dark()，舊版 iPhone 也能正確顯示） */
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f141b;--card:#18202b;--ink:#e9eef5;--mute:#9aa6b6;--line:#2a3442;--soft:#222b37}}
+:root[data-theme=dark]{--bg:#0f141b;--card:#18202b;--ink:#e9eef5;--mute:#9aa6b6;--line:#2a3442;--soft:#222b37}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,-apple-system,sans-serif;overflow:hidden}
+html,body{margin:0;height:100%;height:100dvh;position:fixed;inset:0;width:100%;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,-apple-system,sans-serif;overflow:hidden}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
@@ -32,7 +38,7 @@ button{cursor:pointer}
 <body>
 
 <style>
-#map{position:fixed;inset:0;z-index:0;background:var(--bg)}
+#map{position:fixed;inset:0;width:100%;height:100%;z-index:0;background:var(--bg)}
 .bar{position:fixed;z-index:560;top:var(--safeT);left:8px;right:8px}
 .srch{display:flex;align-items:center;gap:2px;height:52px;background:var(--card);border-radius:26px;box-shadow:0 2px 12px #0003;padding:0 4px 0 6px}
 .logo{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--blue);color:#fff;font-weight:700;font-size:19px;margin-right:4px}
@@ -148,6 +154,8 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 .cov td,.cov th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:start}
 .ok{color:var(--free);font-weight:700}.no{color:var(--none)}
 .msg{font-size:14px;margin-top:8px;min-height:1.4em}
+.diag{background:var(--bg);border-radius:10px;padding:10px;font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+.diag[hidden]{display:none}
 .dlg .acts{margin-top:10px}
 </style>
 <div class="ov" id="ovFav" role="dialog" aria-modal="true" aria-labelledby="favT"><div class="dlg">
@@ -174,6 +182,10 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
   <label class="f" for="city">查詢縣市</label>
   <select id="city"></select>
   <p class="note">平常用「自動」即可：會依你的位置或搜尋的地址自動判斷。</p>
+  <h3>資料診斷</h3>
+  <p class="note">地圖上看不到紅綠點時，先把地圖移到那一帶並放大，再按這裡，把結果截圖回報。</p>
+  <div class="acts"><button class="btn" id="btnDiag">檢查目前畫面的資料</button></div>
+  <pre class="diag" id="diag" hidden></pre>
   <h3>西半部資料涵蓋</h3>
   <table class="cov"><thead><tr><th>縣市</th><th>路段剩餘</th><th>單格空位</th></tr></thead><tbody id="covBody"></tbody></table>
   <p class="note">只有裝了偵測器的路段才有即時資料，約每分鐘更新，到現場時可能已被停走。金鑰申請：<a href="https://tdx.transportdata.tw/">tdx.transportdata.tw</a> → 會員中心 → 資料存取金鑰。</p>
@@ -244,22 +256,29 @@ function ago(t){if(!t)return '—';const s=(Date.now()-new Date(t).getTime())/10
   if(!isFinite(s))return esc(t);if(s<90)return '剛剛';if(s<3600)return Math.round(s/60)+' 分鐘前';return Math.round(s/3600)+' 小時前'}
 
 // ===== TDX 請求排隊與限速 =====
-// 所有 TDX 請求一個一個送、至少間隔 0.5 秒；收到 429（太頻繁）就暫停一段時間，期間不再送出請求
-const GAP_MS=500;let gate=Promise.resolve(),lastReq=0,coolUntil=0,coolMs=20000;
+// 所有 TDX 請求一個一個送、至少間隔 0.5 秒；收到 429（太頻繁）時：
+// 先短暫等待（3 秒起跳）後「自動重試同一個請求」，連續被擋才逐步拉長等待，最多 30 秒
+const GAP_MS=500,COOL_MIN=3000,COOL_MAX=30000;let gate=Promise.resolve(),lastReq=0,coolUntil=0,coolMs=COOL_MIN;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const cooling=()=>Date.now()<coolUntil;
-async function tdxFetch(url,opt){
-  if(cooling())throw new Error('RATE');
+// 被擋太久時：冷卻一結束就自動更新一次，不用等到下一分鐘
+let retryT;function scheduleRetry(){clearTimeout(retryT);retryT=setTimeout(()=>refresh(),Math.max(500,coolUntil-Date.now()+300))}
+async function tdxFetch(url,opt,retry=0){
+  // 冷卻中：不放棄，等冷卻結束再送（最多等 6 秒），超過才交給下一輪自動更新
+  if(cooling()){const w=coolUntil-Date.now();if(w>6000)throw new Error('RATE');await sleep(w+100)}
   const run=gate.then(async()=>{const w=lastReq+GAP_MS-Date.now();if(w>0)await sleep(w);lastReq=Date.now();
-    if(cooling())throw new Error('RATE');return fetch(url,opt)});
+    return fetch(url,opt)});
   gate=run.catch(()=>{});
   const r=await run;
   if(r.status===429){
     const ra=+r.headers.get('retry-after');
-    coolUntil=Date.now()+(ra>0?ra*1000:coolMs);coolMs=Math.min(coolMs*2,180000);
+    coolUntil=Date.now()+(ra>0?ra*1000:coolMs);coolMs=Math.min(coolMs*2,COOL_MAX);
+    // 短暫等待後自動重試，最多 2 次；使用者只會感覺慢了幾秒
+    if(retry<2&&coolUntil-Date.now()<=12000){status('TDX 忙碌中，幾秒後自動重試…',3000);return tdxFetch(url,opt,retry+1)}
+    scheduleRetry();
     throw new Error('RATE429');
   }
-  if(r.ok)coolMs=20000;
+  if(r.ok)coolMs=COOL_MIN;
   return r;
 }
 
@@ -332,17 +351,25 @@ const canvas=L.canvas({padding:.3,tolerance:10});   // tolerance 讓小圓點也
 let meMark=null,tgMark=null;
 
 // ===== 抽屜高度：收合／一半／展開 =====
-const SNAP=()=>{const h=innerHeight;return [118,Math.round(h*.42),Math.round(h*.82)]};
+// 可視高度：優先用 visualViewport，主畫面（獨立 App）模式下比較準
+const vh=()=>Math.round((window.visualViewport&&visualViewport.height)||document.documentElement.clientHeight||innerHeight);
+const SNAP=()=>{const h=vh();return [118,Math.round(h*.42),Math.round(h*.82)]};
 let shIdx=1;
 function setSheet(px,anim){const s=$('sheet');s.classList.toggle('drag',!anim);
   document.documentElement.style.setProperty('--sh',Math.round(px)+'px')}
 function snapTo(i){shIdx=Math.max(0,Math.min(2,i));setSheet(SNAP()[shIdx],true)}
-snapTo(1);addEventListener('resize',()=>snapTo(shIdx));
+snapTo(1);
+// 主畫面模式剛開啟、轉向、從背景切回時，重新計算抽屜高度與地圖大小
+function relayout(){snapTo(shIdx);map.invalidateSize({pan:false})}
+addEventListener('resize',relayout);addEventListener('orientationchange',()=>setTimeout(relayout,300));
+addEventListener('pageshow',()=>setTimeout(relayout,50));
+window.visualViewport&&visualViewport.addEventListener('resize',()=>{if(document.activeElement?.tagName!=='INPUT')relayout()});
+setTimeout(relayout,300);setTimeout(relayout,1200);
 // 拖曳把手調整高度，放開時吸附到最近的高度；輕點則在收合／一半之間切換
 {let y0=null,h0=0,moved=false;const hd=$('hd');
  hd.addEventListener('pointerdown',e=>{y0=e.clientY;h0=SNAP()[shIdx];moved=false;hd.setPointerCapture(e.pointerId)});
  hd.addEventListener('pointermove',e=>{if(y0==null)return;const dy=y0-e.clientY;if(Math.abs(dy)>6)moved=true;
-   if(moved)setSheet(Math.max(90,Math.min(innerHeight*.9,h0+dy)),false)});
+   if(moved)setSheet(Math.max(90,Math.min(vh()*.9,h0+dy)),false)});
  const end=e=>{if(y0==null)return;const dy=y0-e.clientY;y0=null;
    if(!moved){snapTo(shIdx===0?1:shIdx===1?0:1);return}
    const h=h0+dy,sn=SNAP();let best=0;sn.forEach((v,i)=>{if(Math.abs(v-h)<Math.abs(sn[best]-h))best=i});
@@ -352,8 +379,8 @@ snapTo(1);addEventListener('resize',()=>snapTo(shIdx));
 }
 // 把某個點移到「搜尋列下方、抽屜上方」那塊可見範圍的中間
 function focusOn(pos,zoom){
-  const top=$('srch').getBoundingClientRect().bottom+50, bottom=innerHeight-SNAP()[shIdx];
-  const dy=(innerHeight-(top+bottom))/2;
+  const top=$('srch').getBoundingClientRect().bottom+50, bottom=vh()-SNAP()[shIdx];
+  const dy=(vh()-(top+bottom))/2;
   map.setView(pos,zoom??map.getZoom(),{animate:false});map.panBy([0,Math.round(dy)],{animate:false});
 }
 
@@ -375,7 +402,8 @@ function spotPop(p){
     ${seg?`<small>${esc(seg.name)}</small>`:''}
     <span class="spb"><a href="${sv}" target="_blank" rel="noopener">看街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
 }
-const sameType=t=>S.type===1?[1,7,9,11].includes(t):S.type===2?[2,3,10,12].includes(t):true;
+const CAR_T=[1,5,6,7,8,9,11,13,24,25],MOTO_T=[2,3,10,12];
+const sameType=t=>S.type===1?!MOTO_T.includes(t):S.type===2?!CAR_T.includes(t):true;
 
 function draw(){
   segLayer.clearLayers();spotLayer.clearLayers();
@@ -424,7 +452,9 @@ async function loadSpots(force){
   if(map.getZoom()<SPOT_ZOOM)return;
   const b=map.getBounds().pad(.2);
   const now=Date.now();
-  const segs=[...S.segs.values()].filter(s=>CBY[s.city].spot&&s.pos&&b.contains(s.pos)&&(force||now-(S.spotAt[s.id]||0)>FRESH_MS)).slice(0,30);
+  const c=map.getCenter(),ref=[c.lat,c.lng];
+  const segs=[...S.segs.values()].filter(s=>CBY[s.city].spot&&s.pos&&b.contains(s.pos)&&(force||now-(S.spotAt[s.id]||0)>FRESH_MS))
+    .sort((a,b)=>dist(ref,a.pos)-dist(ref,b.pos)).slice(0,20);
   const byCity={};for(const s of segs)(byCity[s.city]=byCity[s.city]||[]).push(s.id);
   for(const [k,ids] of Object.entries(byCity)){
     for(let i=0;i<ids.length;i+=25){
@@ -456,12 +486,17 @@ async function refresh(force){
   try{
     const sel=CBY[S.city];
     if(sel&&!sel.seg){status(sel.n+'目前沒有開放路邊即時資料',5000);draw();return}
-    const ks=targetCities();
-    for(const k of ks)await loadCity(k);
+    const all=targetCities();let ks=all.slice(0,1);
+    await loadCity(ks[0]);
+    if(all[1]){
+      const ref=S.target||S.me||[map.getCenter().lat,map.getCenter().lng];
+      const near=[...S.segs.values()].some(s=>s.city===ks[0]&&s.pos&&dist(ref,s.pos)<1500);
+      if(!near||S.loaded.has(all[1])){if(!S.loaded.has(all[1]))await loadCity(all[1]);ks=all}
+    }
     for(const k of ks)await loadAvail(k,force);
     await loadSpots(force);
     S.last=Date.now();status('');
-    draw();if(S.sel)openDet(S.sel);
+    draw();if(S.sel)openDet(S.sel);spotHint();
   }catch(e){const m=String(e.message);
     // 「太頻繁」只在真的被限制的那一次提示，不要每分鐘重複跳出
     if(m==='RATE429'){if(Date.now()-rateShown>60000){rateShown=Date.now();status(errText(e),6000)}}
@@ -526,6 +561,16 @@ function openDet(id,fresh,fly){
    ${CBY[s.city].spot?'<p class="note">地圖再放大，就能看到每一格的綠（空）／紅（有車）。</p>':''}</div>`;
   if(fresh){$('body').scrollTop=0;if(shIdx===0)snapTo(1)}
   if(fly)focusOn(s.pos,Math.max(map.getZoom(),17));else if(was!==id)draw();
+}
+let hintAt=0;
+function spotHint(){
+  if(map.getZoom()<SPOT_ZOOM||Date.now()-hintAt<30000)return;
+  const b=map.getBounds();
+  const segIn=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos));
+  if(!segIn.length)return;
+  const spotIn=[...S.spots.values()].filter(p=>b.contains(p.pos)).length;
+  if(!spotIn){hintAt=Date.now();
+    status(segIn.some(s=>CBY[s.city].spot)?'這一帶的路段沒有提供單格資料，只能看路段剩餘格數':'這個縣市只有路段資料，沒有單格的紅綠點',5000)}
 }
 function closeDet(){S.sel=null;draw();renderList()}
 
@@ -698,6 +743,37 @@ $('btnSave').addEventListener('click',async()=>{
   try{await token(true);$('setMsg').innerHTML='<span class="ok">金鑰可以使用 ✓</span>';setTimeout(()=>{closeSet();refresh()},700)}
   catch(e){$('setMsg').textContent=errText(e)}
 });
+// 診斷：直接向 TDX 查目前畫面內幾個路段的單格資料，列出筆數與欄位，方便找出問題
+$('btnDiag').addEventListener('click',async()=>{
+  const out=$('diag');out.hidden=false;const L2=[];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
+  const b=map.getBounds(),c=map.getCenter();
+  w('縮放層級：'+map.getZoom()+'（17 以上才顯示單格）');
+  w('畫面中心：'+c.lat.toFixed(5)+', '+c.lng.toFixed(5));
+  w('判斷縣市：'+targetCities().map(k=>CBY[k].n+(CBY[k].spot?'(有單格)':'(無單格)')).join('、'));
+  const segIn=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos));
+  w('畫面內路段：'+segIn.length+'　有剩餘資料：'+segIn.filter(s=>s.av).length);
+  w('畫面內已載入車格：'+[...S.spots.values()].filter(p=>b.contains(p.pos)).length);
+  const pick=segIn.filter(s=>CBY[s.city].spot).slice(0,5);
+  if(!pick.length){w('→ 畫面內沒有「有單格資料縣市」的路段');return}
+  w('測試路段：'+pick.map(s=>s.id).join(', '));
+  const k=pick[0].city;
+  try{
+    const st=await tdx('ParkingSpot/City/'+k,{$filter:orF(pick.map(s=>s.id))},'ParkingSegmentSpots');
+    w('ParkingSpot 筆數：'+st.length);
+    if(st[0])w('範例：'+JSON.stringify(st[0]).slice(0,300));
+    w('車格類型分佈：'+JSON.stringify(st.reduce((m,x)=>(m[x.SpaceType]=(m[x.SpaceType]||0)+1,m),{})));
+  }catch(e){w('ParkingSpot 失敗：'+errText(e))}
+  try{
+    const av=await tdx('ParkingSpotAvailability/City/'+k,{$filter:orF(pick.map(s=>s.id))},'CurbSpotParkingAvailabilities');
+    w('ParkingSpotAvailability 筆數：'+av.length);
+    if(av[0])w('範例：'+JSON.stringify(av[0]).slice(0,300));
+  }catch(e){w('ParkingSpotAvailability 失敗：'+errText(e))}
+  // 不加篩選、只取 3 筆，確認這個縣市到底有沒有單格資料
+  try{
+    const any=await tdx('ParkingSpot/City/'+k,{$top:3},'ParkingSegmentSpots');
+    w('不篩選取 3 筆：'+any.length+(any[0]?'，路段代碼例：'+any.map(x=>x.ParkingSegmentID).join(', '):''));
+  }catch(e){w('不篩選查詢失敗：'+errText(e))}
+});
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
   const c=CBY[S.city];S.sel=null;if(c)focusOn(c.c,15);else if(S.target||S.me)focusOn(S.target||S.me,17);refresh()});
 
@@ -723,8 +799,8 @@ map.on('click',()=>{if(S.sel)closeDet()});
 let mvT;
 map.on('moveend',()=>{draw();clearTimeout(mvT);mvT=setTimeout(async()=>{
   const ks=targetCities();
-  if(ks.some(k=>!S.loaded.has(k)))return refresh();
-  if(map.getZoom()>=SPOT_ZOOM&&!busy&&!cooling()){busy=true;try{await loadSpots();draw()}catch(e){}finally{busy=false}}
+  if(!S.loaded.has(ks[0]))return refresh();
+  if(map.getZoom()>=SPOT_ZOOM&&!busy&&!cooling()){busy=true;try{await loadSpots();draw();spotHint()}catch(e){if(!String(e.message).startsWith('RATE'))status('單格資料：'+errText(e),5000)}finally{busy=false}}
 },1200)});
 
 // 每分鐘自動更新；切回 App 時若已過期也立刻更新
