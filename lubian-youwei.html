@@ -33,7 +33,7 @@ button{cursor:pointer}
 
 <style>
 #map{position:fixed;inset:0;z-index:0;background:var(--bg)}
-.bar{position:fixed;z-index:500;top:var(--safeT);left:8px;right:8px}
+.bar{position:fixed;z-index:560;top:var(--safeT);left:8px;right:8px}
 .srch{display:flex;align-items:center;gap:2px;height:52px;background:var(--card);border-radius:26px;box-shadow:0 2px 12px #0003;padding:0 4px 0 6px}
 .logo{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--blue);color:#fff;font-weight:700;font-size:19px;margin-right:4px}
 .srch input{flex:1;height:48px;border:0;background:none;padding:0 4px;font-size:16px;outline:none;-webkit-appearance:none}
@@ -43,6 +43,23 @@ button{cursor:pointer}
 .ic[hidden]{display:none}
 .ic.go{background:var(--blue);color:#fff;width:auto;padding:0 14px;font-size:15px;font-weight:500}
 .chips{display:flex;gap:6px;margin-top:8px}
+.ic.star{color:#e8a20c;font-size:22px}
+.drop{margin-top:6px;background:var(--card);border-radius:18px;box-shadow:0 6px 24px #0004;max-height:min(60vh,460px);overflow-y:auto;padding:6px 0}
+.drop[hidden]{display:none}
+.drop h4{margin:8px 16px 2px;font-size:13px;color:var(--mute);font-weight:500}
+.fr{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 8px 6px 16px;border:0;background:none;text-align:start}
+.fr:active{background:var(--soft)}
+.fr .fi{flex:none;width:36px;height:36px;border-radius:18px;display:grid;place-items:center;background:var(--soft);font-size:17px;color:var(--blue)}
+.fr .ft{flex:1}.fr .ft b{display:block;font-weight:500}.fr .ft small{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr .ed{flex:none;width:44px;height:44px;border:0;background:none;color:var(--mute);font-size:17px;border-radius:22px}
+.fr.add .fi{background:var(--blue);color:#fff}
+.kinds{display:flex;gap:8px}
+.kinds button{flex:1;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:15px}
+.kinds button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:500}
+.uses{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.uses button{height:36px;border:0;border-radius:18px;padding:0 12px;background:var(--soft);font-size:14px}
+.del{width:100%;height:44px;margin-top:8px;border:0;background:none;color:var(--full);font-weight:500}
+.del[hidden]{display:none}
 .chip{height:36px;border:0;border-radius:18px;padding:0 16px;background:var(--card);box-shadow:0 1px 6px #0002;font-size:15px}
 .chip[aria-pressed=true]{background:var(--blue);color:#fff;font-weight:500}
 .fab{position:fixed;z-index:500;right:10px;bottom:calc(var(--sh) + 12px);display:flex;flex-direction:column;gap:10px;transition:bottom .25s}
@@ -56,12 +73,13 @@ button{cursor:pointer}
 <div class="bar">
   <form class="srch" id="srch" role="search" autocomplete="off">
     <span class="logo" aria-hidden="true">P</span>
-    <input id="addr" type="search" list="recent" enterkeyhint="search" placeholder="搜尋地址或地點" aria-label="輸入詳細地址">
+    <input id="addr" type="search" enterkeyhint="search" placeholder="搜尋地址或地點" aria-label="輸入詳細地址">
     <button type="button" class="ic" id="addrX" aria-label="清除地址" hidden>✕</button>
+    <button type="button" class="ic star" id="btnStar" aria-label="加入我的最愛" hidden>☆</button>
     <button type="submit" class="ic go" id="addrGo" hidden>搜尋</button>
     <button type="button" class="ic" id="btnSet" aria-label="設定">⚙</button>
   </form>
-  <datalist id="recent"></datalist>
+  <div class="drop" id="drop" hidden></div>
   <div class="chips" role="group" aria-label="車種">
     <button class="chip" data-t="1" aria-pressed="true">汽車</button>
     <button class="chip" data-t="2" aria-pressed="false">機車</button>
@@ -132,6 +150,20 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 .msg{font-size:14px;margin-top:8px;min-height:1.4em}
 .dlg .acts{margin-top:10px}
 </style>
+<div class="ov" id="ovFav" role="dialog" aria-modal="true" aria-labelledby="favT"><div class="dlg">
+  <h2 id="favT">新增到我的最愛</h2>
+  <label class="f">類型</label>
+  <div class="kinds" id="favKinds">
+    <button type="button" data-k="home">住家</button><button type="button" data-k="work">公司</button><button type="button" data-k="other">其他</button>
+  </div>
+  <label class="f" for="favName">名稱</label><input id="favName" maxlength="20" placeholder="例如：住家、公司、爸媽家">
+  <label class="f" for="favAddr">地址</label><input id="favAddr" placeholder="輸入詳細地址">
+  <div class="uses" id="favUses"></div>
+  <div class="msg" id="favMsg"></div>
+  <div class="acts"><button class="btn pri" id="favSave">儲存</button><button class="btn" id="favCancel">取消</button></div>
+  <button class="del" id="favDel" hidden>刪除這個地點</button>
+</div></div>
+
 <div class="ov" id="ovSet" role="dialog" aria-modal="true" aria-labelledby="setT"><div class="dlg">
   <h2 id="setT">設定</h2>
   <p class="sub">資料來自交通部 TDX，金鑰只存在這支手機的瀏覽器裡。</p>
@@ -153,6 +185,15 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 .tg{width:28px;height:28px;transform:translate(-50%,-100%) rotate(-45deg);margin-top:-4px;border-radius:50% 50% 50% 0;background:#e0245e;border:3px solid #fff;box-shadow:0 2px 6px #0005}
 .leaflet-container{font-family:inherit}
 .leaflet-control-attribution{font-size:10px}
+.spop .leaflet-popup-content-wrapper{border-radius:14px;background:var(--card);color:var(--ink)}
+.spop .leaflet-popup-tip{background:var(--card)}
+.spop .leaflet-popup-content{margin:12px 14px;font:15px/1.4 "Noto Sans TC",system-ui,sans-serif}
+.sp b{display:flex;align-items:center;gap:6px;font-weight:500}
+.sp b i{width:10px;height:10px;border-radius:50%;flex:none}
+.sp small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.spb{display:flex;gap:6px;margin-top:10px}
+.spb a{flex:1;height:40px;border-radius:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 14px;background:var(--soft);color:var(--ink)!important;text-decoration:none;font-weight:500;white-space:nowrap}
+.spb a.pri{background:var(--blue);color:#fff!important}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -287,7 +328,7 @@ base.on('tileerror',()=>{
   else status('底圖載入失敗，請確認網路連線',6000);
 });
 const segLayer=L.layerGroup().addTo(map), spotLayer=L.layerGroup().addTo(map);
-const canvas=L.canvas({padding:.3});
+const canvas=L.canvas({padding:.3,tolerance:10});   // tolerance 讓小圓點也好點
 let meMark=null,tgMark=null;
 
 // ===== 抽屜高度：收合／一半／展開 =====
@@ -324,6 +365,16 @@ function segAv(s){const a=s.av;if(!a)return null;
 function colOf(v){if(!v||v.f==null||v.f<0)return 'var(--none)';if(v.f===0)return 'var(--full)';
   if(v.f<=2||(v.t&&v.f/v.t<.15))return 'var(--few)';return 'var(--free)'}
 const spotCol=s=>s.dev===0?'#8a94a3':s.st===2?'#18a058':s.st===1?'#d03050':s.st===3?'#e8930c':'#8a94a3';
+// 單一車格的小卡：狀態＋這一格的街景與導航
+function spotPop(p){
+  const st=p.dev===0?'偵測器異常':SPOT_ST[p.st]||'無即時資料';
+  const seg=S.segs.get(p.seg);
+  const sv=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.pos[0]},${p.pos[1]}`;
+  const nav=`https://www.google.com/maps/dir/?api=1&destination=${p.pos[0]},${p.pos[1]}&travelmode=driving`;
+  return `<div class="sp"><b><i style="background:${spotCol(p)}"></i>${esc(STYPE[p.type]||'車格')}・${esc(st)}</b>
+    ${seg?`<small>${esc(seg.name)}</small>`:''}
+    <span class="spb"><a href="${sv}" target="_blank" rel="noopener">看街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
+}
 const sameType=t=>S.type===1?[1,7,9,11].includes(t):S.type===2?[2,3,10,12].includes(t):true;
 
 function draw(){
@@ -332,8 +383,8 @@ function draw(){
   if(z>=SEG_ZOOM){
     if(z>=SPOT_ZOOM)for(const p of S.spots.values()){
       if(!b.contains(p.pos)||(S.type&&p.type!=null&&!sameType(p.type)))continue;
-      L.circleMarker(p.pos,{renderer:canvas,radius:z>=19?8:6,weight:2,color:'#fff',fillColor:spotCol(p),fillOpacity:1})
-       .bindTooltip((STYPE[p.type]||'車格')+'・'+(p.dev===0?'偵測器異常':SPOT_ST[p.st]||'無即時資料')).addTo(spotLayer);
+      L.circleMarker(p.pos,{renderer:canvas,radius:z>=19?9:7,weight:2,color:'#fff',fillColor:spotCol(p),fillOpacity:1})
+       .bindPopup(()=>spotPop(p),{className:'spop',closeButton:false,offset:[0,-4],autoPanPaddingTopLeft:[10,130],autoPanPaddingBottomRight:[10,Math.round(SNAP()[shIdx])+10]}).addTo(spotLayer);
     }
     const vis=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos)).slice(0,400);
     for(const s of vis){
@@ -516,26 +567,121 @@ function setTarget(pos,label){
   if(tgMark)tgMark.setLatLng(pos);else tgMark=L.marker(pos,{icon,zIndexOffset:1000}).addTo(map);
   tgMark.bindTooltip(label||'目的地');
 }
-function clearTarget(){S.target=null;if(tgMark){map.removeLayer(tgMark);tgMark=null}$('addr').value='';syncSearchBtns()}
-function syncSearchBtns(){const has=!!$('addr').value.trim();$('addrGo').hidden=!has;$('addrX').hidden=!has&&!S.target;$('btnSet').hidden=has}
-function renderRecent(){$('recent').innerHTML=ls.get('lby_recent',[]).map(a=>`<option value="${esc(a)}">`).join('')}
-renderRecent();
-$('addr').addEventListener('input',syncSearchBtns);
-$('addr').addEventListener('focus',()=>{if(shIdx===2)snapTo(1)});
-$('srch').addEventListener('submit',async e=>{
-  e.preventDefault();
-  const q=$('addr').value.trim();if(!q)return;
-  $('addr').blur();status('搜尋地址中…');
+function clearTarget(){S.target=null;S.typing=false;if(tgMark){map.removeLayer(tgMark);tgMark=null}$('addr').value='';syncSearchBtns()}
+
+// ===== 我的最愛 =====
+// 每筆：{id, kind:'home'|'work'|'other', name, addr, pos:[緯度,經度]}；座標存起來，之後點選不用再查地址
+const KIND={home:{n:'住家',i:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>'},work:{n:'公司',i:'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/></svg>'},other:{n:'',i:'<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>'}};
+const favs=()=>ls.get('lby_fav',[]);
+const saveFavs=a=>ls.set('lby_fav',a);
+const favAt=pos=>pos&&favs().find(f=>dist(f.pos,pos)<40);
+S.typing=false;
+function syncSearchBtns(){
+  const has=!!$('addr').value.trim();const typing=has&&S.typing;
+  $('addrGo').hidden=!typing;$('addrX').hidden=!has&&!S.target;$('btnSet').hidden=typing;
+  $('btnStar').hidden=typing||!S.target;
+  const f=favAt(S.target);$('btnStar').textContent=f?'★':'☆';
+  $('btnStar').setAttribute('aria-label',f?'編輯我的最愛':'加入我的最愛');
+}
+// 前往某個地點（搜尋結果、最愛、最近搜尋共用）
+function goPlace(pos,label,text,rough){
+  closeDrop();$('addr').value=text||label||'';S.typing=false;$('addr').blur();
+  setTarget(pos,label);syncSearchBtns();
+  if(S.city!=='auto'){S.city='auto';$('city').value='auto';ls.set('lby_city','auto')}
+  S.sel=null;snapTo(1);focusOn(pos,17);
+  status(rough?'只找到路段位置，已移到該路附近':'',3000);
+  refresh();
+}
+async function doSearch(q){
+  if(!q)return;
+  closeDrop();$('addr').blur();status('搜尋地址中…');
   const r=await geocode(q);
   if(!r){status('找不到這個地址，試試加上縣市或改寫路名',5000);return}
-  setTarget(r.pos,r.label);syncSearchBtns();$('addrGo').hidden=true;$('btnSet').hidden=false;
-  ls.set('lby_recent',[q,...ls.get('lby_recent',[]).filter(x=>x!==q)].slice(0,8));renderRecent();
-  if(S.city!=='auto'){S.city='auto';$('city').value='auto';ls.set('lby_city','auto')}
-  S.sel=null;snapTo(1);focusOn(r.pos,17);
-  status(r.rough?'只找到路段位置，已移到該路附近':'',3000);
-  refresh();
+  // 最近搜尋存「文字＋座標」，下次點選不必再查
+  ls.set('lby_recent2',[{q,pos:r.pos},...ls.get('lby_recent2',[]).filter(x=>x.q!==q)].slice(0,6));
+  goPlace(r.pos,r.label,q,r.rough);
+}
+$('srch').addEventListener('submit',e=>{e.preventDefault();doSearch($('addr').value.trim())});
+
+// ----- 下拉清單：我的最愛＋最近搜尋 -----
+function renderDrop(){
+  const q=$('addr').value.trim();const m=x=>!q||!S.typing||x.includes(q);
+  const fv=favs().filter(f=>m(f.name+f.addr));
+  const rc=ls.get('lby_recent2',[]).filter(r=>m(r.q)&&!favs().some(f=>f.addr===r.q)).slice(0,5);
+  // 還沒設定住家／公司時，給捷徑
+  const miss=['home','work'].filter(k=>!favs().some(f=>f.kind===k));
+  let h='<h4>我的最愛</h4>';
+  h+=fv.map(f=>`<div class="fr" role="button" tabindex="0" data-go="${esc(f.id)}"><span class="fi">${(KIND[f.kind]||KIND.other).i}</span>
+     <span class="ft"><b>${esc(f.name)}</b><small>${esc(f.addr)}</small></span>
+     <button class="ed" data-edit="${esc(f.id)}" aria-label="編輯 ${esc(f.name)}">✎</button></div>`).join('');
+  h+=miss.map(k=>`<button class="fr" data-addk="${k}"><span class="fi">${KIND[k].i}</span><span class="ft"><b>設定${KIND[k].n}</b><small>點一下就能直接查${KIND[k].n}附近的車位</small></span></button>`).join('');
+  h+=`<button class="fr add" data-addk="other"><span class="fi">＋</span><span class="ft"><b>新增地點</b></span></button>`;
+  if(rc.length)h+='<h4>最近搜尋</h4>'+rc.map((r,i)=>`<button class="fr" data-rc="${i}"><span class="fi">↺</span><span class="ft"><b>${esc(r.q)}</b></span></button>`).join('');
+  $('drop').innerHTML=h;$('drop')._rc=rc;
+}
+function openDrop(){renderDrop();$('drop').hidden=false}
+function closeDrop(){$('drop').hidden=true}
+$('addr').addEventListener('focus',()=>{if(shIdx===2)snapTo(1);openDrop()});
+$('addr').addEventListener('input',()=>{S.typing=true;syncSearchBtns();openDrop()});
+// 在下拉清單上按下時不要讓輸入框失焦（避免清單先消失）
+$('drop').addEventListener('pointerdown',e=>{if(!e.target.closest('input'))e.preventDefault()});
+$('drop').addEventListener('click',e=>{
+  const ed=e.target.closest('[data-edit]');if(ed){e.stopPropagation();closeDrop();openFav(ed.dataset.edit);return}
+  const go=e.target.closest('[data-go]');if(go){const f=favs().find(x=>x.id===go.dataset.go);if(f)goPlace(f.pos,f.name,f.name);return}
+  const ak=e.target.closest('[data-addk]');if(ak){closeDrop();openFav(null,{kind:ak.dataset.addk});return}
+  const rc=e.target.closest('[data-rc]');if(rc){const r=$('drop')._rc[+rc.dataset.rc];if(r)goPlace(r.pos,r.q,r.q)}
 });
-$('addrX').addEventListener('click',()=>{clearTarget();if(!S.sel)renderList()});
+$('drop').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-go]'))e.target.click()});
+document.addEventListener('pointerdown',e=>{if(!$('drop').hidden&&!e.target.closest('.bar'))closeDrop()});
+$('addrX').addEventListener('click',()=>{clearTarget();closeDrop();if(!S.sel)renderList()});
+$('btnStar').addEventListener('click',()=>{const f=favAt(S.target);
+  if(f)openFav(f.id);else openFav(null,{kind:'other',addr:$('addr').value.trim(),pos:S.target})});
+
+// ----- 新增／編輯最愛 -----
+let favEdit=null,favPos=null,favKind='other';
+function setKind(k){favKind=k;document.querySelectorAll('#favKinds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
+  const nm=$('favName');if(!nm.value||Object.values(KIND).some(x=>x.n&&x.n===nm.value))nm.value=KIND[k].n}
+function openFav(id,pre={}){
+  const f=id?favs().find(x=>x.id===id):null;favEdit=f?f.id:null;
+  $('favT').textContent=f?'編輯我的最愛':'新增到我的最愛';
+  $('favName').value=f?f.name:'';$('favAddr').value=f?f.addr:(pre.addr||'');
+  favPos=f?f.pos:(pre.pos||null);setKind(f?f.kind:(pre.kind||'other'));
+  if(f)$('favName').value=f.name;
+  $('favMsg').textContent=favPos&&!f?'已帶入目前的目的地位置':'';
+  // 快速帶入：目前目的地、我的位置
+  const u=[];if(S.target)u.push('<button type="button" data-use="target">用目前的目的地</button>');
+  if(S.me)u.push('<button type="button" data-use="me">用我現在的位置</button>');
+  $('favUses').innerHTML=u.join('');
+  $('favDel').hidden=!f;$('ovFav').classList.add('on');
+  setTimeout(()=>(f||pre.addr?$('favName'):$('favAddr')).focus(),50);
+}
+const closeFav=()=>$('ovFav').classList.remove('on');
+$('favKinds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setKind(b.dataset.k)});
+$('favUses').addEventListener('click',e=>{const b=e.target.closest('[data-use]');if(!b)return;
+  if(b.dataset.use==='target'){favPos=S.target;if(!$('favAddr').value)$('favAddr').value=$('addr').value.trim();$('favMsg').textContent='已帶入目前的目的地位置'}
+  else{favPos=S.me;if(!$('favAddr').value)$('favAddr').value='我的位置';$('favMsg').textContent='已帶入你現在的位置'}});
+// 地址被改過就重新查座標
+$('favAddr').addEventListener('input',()=>{favPos=null;$('favMsg').textContent=''});
+$('favCancel').addEventListener('click',closeFav);
+$('ovFav').addEventListener('click',e=>{if(e.target===$('ovFav'))closeFav()});
+$('favSave').addEventListener('click',async()=>{
+  const name=$('favName').value.trim()||KIND[favKind].n||'我的地點';const addr=$('favAddr').value.trim();
+  if(!addr&&!favPos){$('favMsg').textContent='請輸入地址';return}
+  let pos=favPos;
+  if(!pos){$('favMsg').textContent='查詢地址中…';const r=await geocode(addr);
+    if(!r){$('favMsg').textContent='找不到這個地址，試試加上縣市或改寫路名';return}pos=r.pos}
+  let a=favs();
+  // 住家、公司各只留一個
+  if(favKind!=='other')a=a.filter(x=>x.kind!==favKind||x.id===favEdit);
+  const item={id:favEdit||('f'+Date.now()),kind:favKind,name,addr:addr||name,pos};
+  a=favEdit?a.map(x=>x.id===favEdit?item:x):[...a,item];
+  // 排序：住家、公司在前
+  const ord={home:0,work:1,other:2};a.sort((x,y)=>ord[x.kind]-ord[y.kind]);
+  saveFavs(a);closeFav();syncSearchBtns();status('已儲存「'+name+'」',2500);
+});
+$('favDel').addEventListener('click',()=>{if(!favEdit)return;
+  const f=favs().find(x=>x.id===favEdit);saveFavs(favs().filter(x=>x.id!==favEdit));closeFav();syncSearchBtns();
+  status('已刪除「'+(f?f.name:'')+'」',2500)});
 
 // ===== 設定 =====
 $('covBody').innerHTML=CITIES.map(c=>`<tr><td>${esc(c.n)}</td><td class="${c.seg?'ok':'no'}">${c.seg?'有':'無'}</td><td class="${c.spot?'ok':'no'}">${c.spot?'有':'無'}</td></tr>`).join('');
