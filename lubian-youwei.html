@@ -40,6 +40,7 @@ button{cursor:pointer}
 <style>
 #map{position:fixed;inset:0;width:100%;height:100%;z-index:0;background:var(--bg)}
 .bar{position:fixed;z-index:560;top:var(--safeT);left:8px;right:8px}
+.bar.open{z-index:700}   /* 搜尋清單打開時蓋在下方抽屜上面 */
 .srch{display:flex;align-items:center;gap:2px;height:52px;background:var(--card);border-radius:26px;box-shadow:0 2px 12px #0003;padding:0 4px 0 6px}
 .logo{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--blue);color:#fff;font-weight:700;font-size:19px;margin-right:4px}
 .srch input{flex:1;height:48px;border:0;background:none;padding:0 4px;font-size:16px;outline:none;-webkit-appearance:none}
@@ -69,6 +70,7 @@ button{cursor:pointer}
 .del{width:100%;height:44px;margin-top:8px;border:0;background:none;color:var(--full);font-weight:500}
 .del[hidden]{display:none}
 .fab{position:fixed;z-index:500;right:10px;bottom:calc(var(--sh) + 12px);display:flex;flex-direction:column;gap:10px;transition:bottom .25s}
+.fab button[aria-pressed=true]{background:var(--blue);color:#fff}
 .fab button{width:48px;height:48px;border:0;border-radius:24px;background:var(--card);box-shadow:0 2px 10px #0003;font-size:22px;display:grid;place-items:center;color:var(--ink)}
 .fab .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .toast{position:fixed;z-index:550;left:10px;right:70px;bottom:calc(var(--sh) + 14px);display:flex;transition:bottom .25s;pointer-events:none}
@@ -88,6 +90,7 @@ button{cursor:pointer}
   <div class="drop" id="drop" hidden></div>
 </div>
 <div class="fab">
+  <button id="btnSat" aria-label="切換空拍圖" title="空拍圖" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
   <button id="btnRef" aria-label="立即更新" title="立即更新">↻</button>
   <button id="btnLoc" aria-label="回到我的位置" title="回到我的位置">◎</button>
 </div>
@@ -206,6 +209,7 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 .spop .leaflet-popup-content{margin:12px 14px;font:15px/1.4 "Noto Sans TC",system-ui,sans-serif}
 .sp b{display:flex;align-items:center;gap:6px;font-weight:500}
 .sp b i{width:10px;height:10px;border-radius:50%;flex:none}
+.sp small b{display:inline;font-weight:700}
 .sp small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
 .spb{display:flex;gap:6px;margin-top:10px}
 .spb a{flex:1;height:40px;border-radius:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 14px;background:var(--soft);color:var(--ink)!important;text-decoration:none;font-weight:500;white-space:nowrap}
@@ -390,6 +394,27 @@ base.on('tileerror',()=>{
     map.attributionControl.removeAttribution(prev.o.attribution).addAttribution(t.o.attribution)}
   else status('底圖載入失敗，請確認網路連線',6000);
 });
+// 空拍圖：國土測繪中心正射影像，失敗改用 Esri 衛星影像；看得到地上的停車格白線，紅綠點直接疊在上面
+const SATS=[
+ {u:'https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}',o:{maxZoom:20,maxNativeZoom:19,attribution:'空拍 © 內政部國土測繪中心'}},
+ {u:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',o:{maxZoom:20,maxNativeZoom:19,attribution:'空拍 © Esri'}}];
+let satIdx=0,satOk=false,satErr=0;
+const sat=L.tileLayer(SATS[0].u,SATS[0].o);
+sat.on('tileload',()=>{satOk=true});
+sat.on('tileerror',()=>{
+  if(satOk||++satErr<6||satIdx+1>=SATS.length)return;
+  map.attributionControl.removeAttribution(SATS[satIdx].o.attribution);satIdx++;satErr=0;
+  sat.setUrl(SATS[satIdx].u);map.attributionControl.addAttribution(SATS[satIdx].o.attribution);
+});
+function setSat(on){
+  if(on&&!map.hasLayer(sat)){sat.addTo(map);sat.bringToBack();base.bringToBack()}
+  if(!on&&map.hasLayer(sat))map.removeLayer(sat);
+  // 空拍時把底圖藏起來（避免底圖從空拍縫隙透出）
+  base.setOpacity(on?0:1);
+  $('btnSat').setAttribute('aria-pressed',on);ls.set('lby_sat',on);
+}
+// 小卡、詳情裡的「空拍」：切到空拍並放大到該位置
+window.lbySatGo=(la,lo)=>{setSat(true);map.setView([la,lo],Math.max(map.getZoom(),19))};
 const segLayer=L.layerGroup().addTo(map), spotLayer=L.layerGroup().addTo(map);
 const canvas=L.canvas({padding:.3,tolerance:10});   // tolerance 讓小圓點也好點
 let meMark=null,tgMark=null;
@@ -466,17 +491,26 @@ function spotPop(p){
   return `<div class="sp"><b><i style="background:${spotCol(p)}"></i>${esc(STYPE[p.type]||'車格')}・${esc(st)}</b>
     ${seg?`<small>${esc(seg.name)}${(()=>{const v=segAv(seg);return v&&v.f>=0?`・整段還剩 <b>${esc(v.f)}</b> 格`:''})()}</small>`:''}
     ${p.t?`<small>這格 ${ago(p.t)}更新</small>`:''}
-    <span class="spb"><a href="${sv}" target="_blank" rel="noopener">看街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
+    <span class="spb"><a href="#" onclick="lbySatGo(${p.pos[0]},${p.pos[1]});return false">空拍</a><a href="${sv}" target="_blank" rel="noopener">街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
 }
 
+// 單格小卡：整張地圖共用一個，不綁在格子上；格子重畫（地圖移動、每分鐘更新）不會把它關掉
+let popSpot=null,spotPopup=null;
+function openSpotPop(p){
+  if(!spotPopup)spotPopup=L.popup({className:'spop',closeButton:false,offset:[0,-4],autoPanPaddingTopLeft:[10,130]})
+    .on('remove',()=>{popSpot=null});
+  spotPopup.options.autoPanPaddingBottomRight=[10,Math.round(SNAP()[shIdx])+10];
+  popSpot=p.id;spotPopup.setLatLng(p.pos).setContent(spotPop(p)).openOn(map);
+}
 function draw(){
   segLayer.clearLayers();spotLayer.clearLayers();
   const z=map.getZoom(),b=map.getBounds().pad(.1);
   if(z>=SEG_ZOOM){
     if(z>=SPOT_ZOOM)for(const p of S.spots.values()){
       if(!b.contains(p.pos)||(p.type!=null&&MOTO_T.includes(p.type)))continue;
-      L.circleMarker(p.pos,{renderer:canvas,radius:z>=19?9:7,weight:2,color:'#fff',fillColor:spotCol(p),fillOpacity:1})
-       .bindPopup(()=>spotPop(p),{className:'spop',closeButton:false,offset:[0,-4],autoPanPaddingTopLeft:[10,130],autoPanPaddingBottomRight:[10,Math.round(SNAP()[shIdx])+10]}).addTo(spotLayer);
+      // bubblingMouseEvents:false：點格子不要同時觸發「點地圖空白處」而把小卡關掉
+      L.circleMarker(p.pos,{renderer:canvas,radius:z>=19?9:7,weight:2,color:'#fff',fillColor:spotCol(p),fillOpacity:1,bubblingMouseEvents:false})
+       .on('click',()=>openSpotPop(p)).addTo(spotLayer);
     }
     const vis=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos)).slice(0,400);
     for(const s of vis){
@@ -490,6 +524,8 @@ function draw(){
     const v=segAv(p);if(!v)continue;const icon=L.divIcon({className:'',iconSize:null,html:`<div class="pin pk${p.id===S.sel?' sel':''}" style="background:${colOf(v)}">P ${esc(v&&v.f>=0?v.f:'?')}</div>`});
     L.marker(p.pos,{icon,title:p.name,zIndexOffset:p.id===S.sel?900:500}).on('click',()=>openDet(p.id,true)).addTo(segLayer);
   }
+  // 小卡開著：資料更新後刷新內容（不移動地圖）；縮小到看不到格子時關掉
+  if(popSpot&&spotPopup){const p=S.spots.get(popSpot);if(z<SPOT_ZOOM||!p)map.closePopup(spotPopup);else spotPopup.setContent(spotPop(p))}
   if(!S.sel)renderList();
 }
 
@@ -693,7 +729,7 @@ function renderList(){
   const near=[...[...S.segs.values()].filter(s=>s.pos).map(s=>({s,d:dist(ref,s.pos),v:segAv(s),sub:s.town})).filter(x=>x.d<3000&&x.v),
     ...[...S.parks.values()].map(p=>({s:p,d:dist(ref,p.pos),v:segAv(p),sub:(p.srcName||'')+(p.air?'停車場':'・停車場'),pk:1})).filter(x=>x.d<5000&&x.v)].sort((a,b)=>a.d-b.d);
   const free=near.filter(x=>x.v.f>0);
-  $('sumL').textContent=near.length?`${w}附近 ${free.length} 處有空位`:'附近路段';
+  $('sumL').textContent=near.length?`${w==='附近'?'附近':w+'附近'} ${free.length} 處有空位`:'附近路段';
   updTime();
   const c=CBY[S.city];
   if(!near.length){
@@ -704,7 +740,7 @@ function renderList(){
   const rows=[...free,...near.filter(x=>!(x.v.f>0))].slice(0,40);
   $('body').innerHTML=rows.map(({s,d,v,sub,pk})=>`<button class="row" data-id="${esc(s.id)}">
     <span class="num" style="background:${colOf(v)}${pk?';border-radius:9px':''}">${v.f>=0?esc(v.f):'?'}</span>
-    <span class="t"><b>${pk?'🅿️ ':''}${esc(s.name)}</b><small>${esc(sub)}・共 ${esc(v.t??'—')} 格</small></span>
+    <span class="t"><b>${pk?'🅿️ ':''}${esc(s.name)}</b><small>${sub?esc(sub)+'・':''}共 ${esc(v.t??'—')} 格</small></span>
     <span class="d">${fmtD(d)}</span></button>`).join('');
 }
 $('body').addEventListener('click',e=>{
@@ -724,7 +760,7 @@ function openDet(id,fresh,fly){
   const sv=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.pos[0]},${s.pos[1]}`;
   const d=S.target?'離目的地 '+fmtD(dist(S.target,s.pos)):S.me?'離你 '+fmtD(dist(S.me,s.pos)):'';
   $('sumL').textContent='路段詳情';$('sumR').textContent=STYPE[S.type];
-  $('body').innerHTML=`<div class="det"><div class="dtop"><button class="back" data-back>‹ 返回清單</button><span class="dact"><a class="nav sv" href="${sv}" target="_blank" rel="noopener">看街景</a><a class="nav" href="${nav}" target="_blank" rel="noopener">導航 ›</a></span></div>
+  $('body').innerHTML=`<div class="det"><div class="dtop"><button class="back" data-back>‹ 返回清單</button><span class="dact"><a class="nav sv" href="#" onclick="lbySatGo(${s.pos[0]},${s.pos[1]});return false">空拍</a><a class="nav sv" href="${sv}" target="_blank" rel="noopener">街景</a><a class="nav" href="${nav}" target="_blank" rel="noopener">導航 ›</a></span></div>
    <h2>${esc(s.name)}</h2><p class="sub">${esc(CBY[s.city].n)} ${esc(s.town)}${d?'・'+d:''}</p>
    <div class="big"><div><b style="color:${colOf(v)}">${v&&v.f>=0?esc(v.f):'?'}</b><span>${esc(STYPE[S.type])}剩餘</span></div>
    <div><b>${v&&v.t!=null?esc(v.t):'—'}</b><span>總格數</span></div></div>
@@ -759,7 +795,7 @@ function openPark(id,fresh,fly){
   const sv=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.pos[0]},${p.pos[1]}`;
   const d=S.target?'離目的地 '+fmtD(dist(S.target,p.pos)):S.me?'離你 '+fmtD(dist(S.me,p.pos)):'';
   $('sumL').textContent='停車場詳情';$('sumR').textContent=STYPE[S.type];
-  $('body').innerHTML=`<div class="det"><div class="dtop"><button class="back" data-back>‹ 返回清單</button><span class="dact"><a class="nav sv" href="${sv}" target="_blank" rel="noopener">看街景</a><a class="nav" href="${nav}" target="_blank" rel="noopener">導航 ›</a></span></div>
+  $('body').innerHTML=`<div class="det"><div class="dtop"><button class="back" data-back>‹ 返回清單</button><span class="dact"><a class="nav sv" href="#" onclick="lbySatGo(${p.pos[0]},${p.pos[1]});return false">空拍</a><a class="nav sv" href="${sv}" target="_blank" rel="noopener">街景</a><a class="nav" href="${nav}" target="_blank" rel="noopener">導航 ›</a></span></div>
    <h2>🅿️ ${esc(p.name)}</h2><p class="sub">${esc(p.srcName||'')}${p.air?'':'・路外停車場'}${d?'・'+d:''}</p>
    <div class="big"><div><b style="color:${colOf(v)}">${v&&v.f>=0?esc(v.f):'?'}</b><span>${esc(STYPE[S.type])}剩餘</span></div>
    <div><b>${v&&v.t!=null?esc(v.t):'—'}</b><span>總格數</span></div></div>
@@ -936,11 +972,22 @@ function renderDrop(){
   if(!typingQ)h+=`<button class="fr add" data-addk="other"><span class="fi">＋</span><span class="ft"><b>新增地點</b></span></button>`;
   if(rc.length)h+='<h4 class="hrow">最近搜尋<button class="clr" data-rcclr>全部清除</button></h4>'+rc.map((r,i)=>`<div class="fr" role="button" tabindex="0" data-rc="${i}"><span class="fi">↺</span><span class="ft"><b>${esc(r.q)}</b></span>
      <button class="ed" data-rcdel="${i}" aria-label="刪除 ${esc(r.q)}">✕</button></div>`).join('');
-  $('drop').innerHTML=h;$('drop')._rc=rc;
+  $('drop').innerHTML=h;$('drop')._rc=rc;fitDrop();
 }
-function openDrop(){renderDrop();$('drop').hidden=false}
-function closeDrop(){$('drop').hidden=true}
+// 清單高度：只用畫面上看得到的空間（扣掉鍵盤），避免被鍵盤或抽屜擋住
+function fitDrop(){
+  const d=$('drop');if(d.hidden)return;
+  const vv=window.visualViewport,bottom=vv?vv.offsetTop+vv.height:innerHeight;
+  d.style.maxHeight=Math.max(160,Math.floor(bottom-d.getBoundingClientRect().top-12))+'px';
+}
+function openDrop(){renderDrop();$('drop').hidden=false;document.querySelector('.bar').classList.add('open');fitDrop()}
+function closeDrop(){$('drop').hidden=true;document.querySelector('.bar').classList.remove('open')}
+// iPhone 收起鍵盤後，畫面有時停在被推上去的位置：拉回原位
+const resetScroll=()=>{if(scrollY||document.documentElement.scrollTop||document.body.scrollTop){scrollTo(0,0);document.documentElement.scrollTop=document.body.scrollTop=0}};
+if(window.visualViewport){visualViewport.addEventListener('resize',()=>{fitDrop();if(document.activeElement!==$('addr'))resetScroll()});
+  visualViewport.addEventListener('scroll',fitDrop)}
 $('addr').addEventListener('focus',()=>{if(shIdx===2)snapTo(1);openDrop()});
+$('addr').addEventListener('blur',()=>setTimeout(resetScroll,60));
 $('addr').addEventListener('input',()=>{S.typing=true;syncSearchBtns();querySug();openDrop()});
 // 在下拉清單上按下時不要讓輸入框失焦（避免清單先消失）
 $('drop').addEventListener('pointerdown',e=>{if(!e.target.closest('input'))e.preventDefault()});
@@ -1203,6 +1250,8 @@ function locate(fly){
 }
 $('btnLoc').addEventListener('click',()=>{clearTarget();S.sel=null;if(S.city!=='auto'){S.city='auto';$('city').value='auto';ls.set('lby_city','auto')}locate(true)});
 $('btnRef').addEventListener('click',()=>refresh(true));
+$('btnSat').addEventListener('click',()=>{setSat(!map.hasLayer(sat));status(map.hasLayer(sat)?'已切換為空拍圖，放大就能看到地上的停車格':'已切換為一般地圖',2500)});
+if(ls.get('lby_sat',false))setSat(true);
 // 點地圖空白處：收起詳情
 map.on('click',()=>{if(S.sel)closeDet()});
 
