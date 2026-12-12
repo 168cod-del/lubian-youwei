@@ -396,10 +396,17 @@ function focusOn(pos,zoom){
 }
 
 // 依目前車種取路段的「剩餘／總數」
+// 機車類車格（機車、大型重機、身障機車、電動機車）一律不顯示
+const MOTO_T=[2,3,10,12];
+// 只算汽車：優先用「汽車」細項；沒有就加總非機車的細項；完全沒有細項時用路段總數
 function segAv(s){const a=s.av;if(!a)return null;
-  if(S.type===0)return{f:a.AvailableSpaces,t:a.TotalSpaces};
-  const x=(a.Availabilities||[]).find(v=>v.SpaceType===S.type);
-  return x?{f:x.AvailableSpaces,t:x.NumberOfSpaces}:null}
+  const xs=(a.Availabilities||[]).filter(v=>v&&v.SpaceType!=null);
+  const x=xs.find(v=>v.SpaceType===1);
+  if(x)return{f:x.AvailableSpaces,t:x.NumberOfSpaces};
+  const car=xs.filter(v=>v.SpaceType!==0&&!MOTO_T.includes(v.SpaceType));
+  if(car.length)return{f:car.reduce((n,v)=>n+Math.max(0,v.AvailableSpaces||0),0),t:car.reduce((n,v)=>n+(v.NumberOfSpaces||0),0)};
+  if(xs.some(v=>MOTO_T.includes(v.SpaceType)))return null;   // 只有機車格
+  return a.AvailableSpaces!=null?{f:a.AvailableSpaces,t:a.TotalSpaces}:null}
 function colOf(v){if(!v||v.f==null||v.f<0)return 'var(--none)';if(v.f===0)return 'var(--full)';
   if(v.f<=2||(v.t&&v.f/v.t<.15))return 'var(--few)';return 'var(--free)'}
 const spotCol=s=>s.dev===0?'#8a94a3':s.st===2?'#18a058':s.st===1?'#d03050':s.st===3?'#e8930c':'#8a94a3';
@@ -413,8 +420,6 @@ function spotPop(p){
     ${seg?`<small>${esc(seg.name)}</small>`:''}
     <span class="spb"><a href="${sv}" target="_blank" rel="noopener">看街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
 }
-// 機車類車格（機車、大型重機、身障機車、電動機車）一律不顯示
-const MOTO_T=[2,3,10,12];
 
 function draw(){
   segLayer.clearLayers();spotLayer.clearLayers();
