@@ -268,6 +268,7 @@ function ago(t){if(!t)return '—';const s=(Date.now()-new Date(t).getTime())/10
 // ===== TDX 請求排隊與限速 =====
 // 所有 TDX 請求一個一個送、至少間隔 0.5 秒；收到 429（太頻繁）時：
 // 先短暫等待（3 秒起跳）後「自動重試同一個請求」，連續被擋才逐步拉長等待，最多 30 秒
+const CHECK_GAP_MS=1200;   // 檢查縣市期間的請求間隔（比平常慢，避免被 TDX 限制）
 const GAP_MS=500,COOL_MIN=3000,COOL_MAX=30000;let gate=Promise.resolve(),lastReq=0,coolUntil=0,coolMs=COOL_MIN;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const cooling=()=>Date.now()<coolUntil;
@@ -276,7 +277,7 @@ let retryT;function scheduleRetry(){clearTimeout(retryT);retryT=setTimeout(()=>r
 async function tdxFetch(url,opt,retry=0){
   // 冷卻中：不放棄，等冷卻結束再送（最多等 6 秒），超過才交給下一輪自動更新
   if(cooling()){const w=coolUntil-Date.now();if(w>6000)throw new Error('RATE');await sleep(w+100)}
-  const run=gate.then(async()=>{const w=lastReq+GAP_MS-Date.now();if(w>0)await sleep(w);lastReq=Date.now();
+  const run=gate.then(async()=>{const w=lastReq+(checkBusy?CHECK_GAP_MS:GAP_MS)-Date.now();if(w>0)await sleep(w);lastReq=Date.now();
     const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
     return fetch(url,{...opt,signal:ac.signal}).finally(()=>clearTimeout(tm))});
   gate=run.catch(()=>{});
@@ -642,7 +643,7 @@ function targetCities(){
 }
 let busy=false,rateShown=0;
 async function refresh(force){
-  if(busy)return;
+  if(busy||checkBusy)return;   // 檢查縣市期間不跟它搶請求
   if(cooling()){if(force)status(errText(new Error('RATE')),4000);return}
   busy=true;$('btnRef').classList.add('spin');
   try{
@@ -1116,17 +1117,25 @@ async function checkCity(k,full){
     // 清掉快取，下次用新的判定重新載入
     ls.set('lby_seg_'+k,null);S.loaded.delete(k);
     return{line:line+pkTxt,ok:!!(pn&&av.length)||pk.length>0,done:true};
-  }catch(e){return{line:line+'⚠查詢失敗：'+errText(e),ok:false,done:false}}
+  }catch(e){return{line:line+'⚠查詢失敗：'+errText(e),ok:false,done:false,rate:String(e&&e.message).startsWith('RATE')}}
   finally{CHECKING=null;renderCov()}
 }
 // 逐一檢查一批縣市（同一時間只跑一批）
-async function checkCities(keys,onLine,full){
-  if(checkBusy)return null;checkBusy=true;$('btnAll').disabled=true;
-  const r={ok:0,done:0,fail:0};
+async function checkCities(keys,onLine,full,onWait){
+  if(checkBusy)return null;checkBusy=true;$('btnAll').disabled=true;renderCov();
+  const r={ok:0,done:0,fail:0,left:[]};
   try{
     for(const [i,k] of keys.entries()){
-      status(`確認中 ${i+1}／${keys.length}：${CBY[k].n}…`);
-      const x=await checkCity(k,full);
+      let x;
+      // 被 TDX 限制時：等冷卻結束（逐次拉長）再重查同一個縣市，最多 4 次
+      for(let t=0;t<4;t++){
+        status(`確認中 ${i+1}／${keys.length}：${CBY[k].n}…`);
+        x=await checkCity(k,full);
+        if(!x.rate)break;
+        let w=Math.min(60000,Math.max(coolUntil-Date.now()+500,5000*(t+1)));
+        while(w>0){const msg=`TDX 暫時限制請求，${Math.ceil(w/1000)} 秒後自動繼續（${CBY[k].n}）…`;status(msg);onWait&&onWait(msg);await sleep(1000);w-=1000}
+      }
+      if(x.rate){r.left=keys.slice(i);break}   // 一直被擋：先停，剩下的稍後再查
       if(x.done)r.done++;else r.fail++;if(x.ok)r.ok++;
       onLine&&onLine(x.line,i,keys.length);
     }
@@ -1137,15 +1146,21 @@ $('btnUnk').addEventListener('click',async()=>{
   const keys=unknownCities();if(!keys.length)return;
   $('unkMsg').textContent='確認中，約需 '+Math.max(10,keys.length*3)+' 秒，可以先關閉設定，背景會繼續跑…';
   const bad=[];
-  const r=await checkCities(keys,(l,i,n)=>{if(l.includes('⚠查詢失敗'))bad.push(l.replace(/\s+/g,' '));$('unkMsg').textContent=`已完成 ${i+1}／${n} 個縣市…`});
+  const r=await checkCities(keys,(l,i,n)=>{if(l.includes('⚠查詢失敗'))bad.push(l.replace(/\s+/g,' '));$('unkMsg').textContent=`已完成 ${i+1}／${n} 個縣市…`},false,m=>{$('unkMsg').textContent=m});
   if(!r){$('unkMsg').textContent='另一個檢查正在進行，請稍候再試';return}
-  $('unkMsg').textContent=`完成：確認了 ${r.done} 個縣市`+(r.fail?`，${r.fail} 個查詢失敗，稍後再按一次會補查：\n`+bad.join('\n'):'')+'。';
+  $('unkMsg').textContent=(r.left.length?`TDX 持續限制請求，已先暫停。確認了 ${r.done} 個，還有 ${r.left.length} 個（${r.left.map(k=>CBY[k].n).join('、')}）請過幾分鐘再按一次。`
+    :`完成：確認了 ${r.done} 個縣市`+(r.fail?`，${r.fail} 個查詢失敗，稍後再按一次會補查：\n`+bad.join('\n'):'')+'。')
+    +'\n若一直被限制，可能是 TDX 帳號今天的呼叫額度用完了，可到 TDX 會員中心查看。';
 });
 $('btnAll').addEventListener('click',async()=>{
   const out=$('diag');out.hidden=false;const L2=['全台縣市檢查（✓有 ✗無 ⚠異常）'];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
   out.textContent=L2[0];
-  const r=await checkCities(CITIES.map(c=>c.k),l=>w(l),true);
+  let waitLine=null;
+  const r=await checkCities(CITIES.map(c=>c.k),l=>{if(waitLine!=null){L2.splice(waitLine,1);waitLine=null}w(l)},true,
+    m=>{if(waitLine==null){waitLine=L2.length;L2.push(m)}else L2[waitLine]=m;out.textContent=L2.join('\n')});
   if(!r){w('另一個檢查正在進行，請稍候再試');return}
+  if(waitLine!=null)L2.splice(waitLine,1);
+  if(r.left.length)w('⚠ TDX 持續限制請求，已暫停；未檢查：'+r.left.map(k=>CBY[k].n).join('、'));
   w('—— 完成：'+r.ok+' 個縣市有路邊或停車場資料 ——');
 });
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
