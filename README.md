@@ -2,7 +2,7 @@
 
 手機用的路邊停車即時空位地圖。打開就會定位，直接在地圖上顯示附近每個路段還剩幾格；放大到最近，還能看到每一格是空的（綠）還是有車（紅）。
 
-🔗 線上版本：<https://168cod-del.github.io/lubian-youwei/lubian-youwei.html>
+🔗 線上版本：<https://qiyi-studio.github.io/lubian-youwei/lubian-youwei.html>
 
 ---
 
