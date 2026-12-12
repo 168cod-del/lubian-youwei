@@ -18,7 +18,7 @@
    IDEA：台灣停車標誌藍＋路面的綠（空）／橘（快滿）／紅（滿）
    PICTURE：地圖佔滿畫面，控制項只留最上一條搜尋列與右下角按鈕
    COLOUR／TYPE：標誌藍 #1f5fbf；Noto Sans TC
-   LAYOUT：上：搜尋列＋車種；下：可拖曳的清單抽屜，詳情也在抽屜裡顯示 */
+   LAYOUT：上：搜尋列；下：可拖曳的清單抽屜，詳情也在抽屜裡顯示 */
 :root{color-scheme:light dark;
 --bg:#f4f6f9;--card:#fff;--ink:#121821;--mute:#5d6878;--line:#e3e7ee;--soft:#eef1f6;
 --blue:#1f5fbf;--free:#18a058;--few:#e8930c;--full:#d03050;--none:#8a94a3;
@@ -48,7 +48,6 @@ button{cursor:pointer}
 .ic:active{background:var(--soft)}
 .ic[hidden]{display:none}
 .ic.go{background:var(--blue);color:#fff;width:auto;padding:0 14px;font-size:15px;font-weight:500}
-.chips{display:flex;gap:6px;margin-top:8px}
 .ic.star{color:#e8a20c;font-size:22px}
 .drop{margin-top:6px;background:var(--card);border-radius:18px;box-shadow:0 6px 24px #0004;max-height:min(60vh,460px);overflow-y:auto;padding:6px 0}
 .drop[hidden]{display:none}
@@ -66,8 +65,6 @@ button{cursor:pointer}
 .uses button{height:36px;border:0;border-radius:18px;padding:0 12px;background:var(--soft);font-size:14px}
 .del{width:100%;height:44px;margin-top:8px;border:0;background:none;color:var(--full);font-weight:500}
 .del[hidden]{display:none}
-.chip{height:36px;border:0;border-radius:18px;padding:0 16px;background:var(--card);box-shadow:0 1px 6px #0002;font-size:15px}
-.chip[aria-pressed=true]{background:var(--blue);color:#fff;font-weight:500}
 .fab{position:fixed;z-index:500;right:10px;bottom:calc(var(--sh) + 12px);display:flex;flex-direction:column;gap:10px;transition:bottom .25s}
 .fab button{width:48px;height:48px;border:0;border-radius:24px;background:var(--card);box-shadow:0 2px 10px #0003;font-size:22px;display:grid;place-items:center;color:var(--ink)}
 .fab .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
@@ -86,11 +83,6 @@ button{cursor:pointer}
     <button type="button" class="ic" id="btnSet" aria-label="設定">⚙</button>
   </form>
   <div class="drop" id="drop" hidden></div>
-  <div class="chips" role="group" aria-label="車種">
-    <button class="chip" data-t="1" aria-pressed="true">汽車</button>
-    <button class="chip" data-t="2" aria-pressed="false">機車</button>
-    <button class="chip" data-t="0" aria-pressed="false">全部</button>
-  </div>
 </div>
 <div class="fab">
   <button id="btnRef" aria-label="立即更新" title="立即更新">↻</button>
@@ -186,9 +178,9 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
   <p class="note">地圖上看不到紅綠點時，先把地圖移到那一帶並放大，再按這裡，把結果截圖回報。</p>
   <div class="acts"><button class="btn" id="btnDiag">檢查目前畫面的資料</button></div>
   <pre class="diag" id="diag" hidden></pre>
-  <h3>西半部資料涵蓋</h3>
+  <h3>全台資料涵蓋</h3>
   <table class="cov"><thead><tr><th>縣市</th><th>路段剩餘</th><th>單格空位</th></tr></thead><tbody id="covBody"></tbody></table>
-  <p class="note">只有裝了偵測器的路段才有即時資料，約每分鐘更新，到現場時可能已被停走。金鑰申請：<a href="https://tdx.transportdata.tw/">tdx.transportdata.tw</a> → 會員中心 → 資料存取金鑰。</p>
+  <p class="note">「未確認」的縣市會在第一次查詢時自動檢查。只有裝了偵測器的路段才有即時資料，約每分鐘更新，到現場時可能已被停走。金鑰申請：<a href="https://tdx.transportdata.tw/">tdx.transportdata.tw</a> → 會員中心 → 資料存取金鑰。</p>
 </div></div>
 
 <style>
@@ -211,25 +203,32 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 <script>
 if(!window.L){document.getElementById('status').textContent='地圖程式庫載入失敗，請重新整理或換個網路再試';}
 {
-// ===== 縣市清單（西半部）與 TDX 涵蓋範圍 =====
-// seg：有路段剩餘車位；spot：有單格即時狀態（依 TDX Swagger 列出的 City 參數）
+// ===== 全台 22 縣市 =====
+// 哪些縣市有資料不寫死：第一次用到時直接向 TDX 查，查不到就記成「無資料」（每天重新確認一次）
+// hint：目前已知有資料的縣市，只用來在還沒查過前顯示「有」
 const CITIES=[
  {k:'Keelung',n:'基隆市',c:[25.128,121.739]},
- {k:'Taipei',n:'臺北市',c:[25.047,121.535],seg:1,spot:1},
- {k:'NewTaipei',n:'新北市',c:[25.012,121.465],seg:1,spot:1},
- {k:'Taoyuan',n:'桃園市',c:[24.993,121.301],seg:1},
+ {k:'Taipei',n:'臺北市',c:[25.047,121.535],hint:{seg:true,spot:true}},
+ {k:'NewTaipei',n:'新北市',c:[25.012,121.465],hint:{seg:true,spot:true}},
+ {k:'Taoyuan',n:'桃園市',c:[24.993,121.301],hint:{seg:true}},
  {k:'Hsinchu',n:'新竹市',c:[24.804,120.969]},
  {k:'HsinchuCounty',n:'新竹縣',c:[24.839,121.010]},
  {k:'MiaoliCounty',n:'苗栗縣',c:[24.560,120.821]},
- {k:'Taichung',n:'臺中市',c:[24.148,120.674],seg:1,spot:1},
- {k:'ChanghuaCounty',n:'彰化縣',c:[24.081,120.538],seg:1},
+ {k:'Taichung',n:'臺中市',c:[24.148,120.674],hint:{seg:true,spot:true}},
+ {k:'ChanghuaCounty',n:'彰化縣',c:[24.081,120.538],hint:{seg:true}},
  {k:'NantouCounty',n:'南投縣',c:[23.910,120.684]},
  {k:'YunlinCounty',n:'雲林縣',c:[23.708,120.431]},
  {k:'Chiayi',n:'嘉義市',c:[23.480,120.449]},
  {k:'ChiayiCounty',n:'嘉義縣',c:[23.459,120.293]},
- {k:'Tainan',n:'臺南市',c:[22.993,120.204],seg:1,spot:1},
- {k:'Kaohsiung',n:'高雄市',c:[22.627,120.301],seg:1,spot:1},
- {k:'PingtungCounty',n:'屏東縣',c:[22.672,120.488],seg:1,spot:1}];
+ {k:'Tainan',n:'臺南市',c:[22.993,120.204],hint:{seg:true,spot:true}},
+ {k:'Kaohsiung',n:'高雄市',c:[22.627,120.301],hint:{seg:true,spot:true}},
+ {k:'PingtungCounty',n:'屏東縣',c:[22.672,120.488],hint:{seg:true,spot:true}},
+ {k:'YilanCounty',n:'宜蘭縣',c:[24.757,121.753]},
+ {k:'HualienCounty',n:'花蓮縣',c:[23.977,121.604]},
+ {k:'TaitungCounty',n:'臺東縣',c:[22.756,121.150]},
+ {k:'PenghuCounty',n:'澎湖縣',c:[23.566,119.579]},
+ {k:'KinmenCounty',n:'金門縣',c:[24.432,118.318]},
+ {k:'LienchiangCounty',n:'連江縣',c:[26.158,119.951]}];
 const CBY=Object.fromEntries(CITIES.map(c=>[c.k,c]));
 const API='https://tdx.transportdata.tw/api/basic/v1/Parking/OnStreet/';
 const AUTH='https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token';
@@ -322,10 +321,22 @@ function errText(e){const m=String(e&&e.message||e);
   return '讀取失敗：'+m}
 
 // ===== 狀態 =====
-const S={type:ls.get('lby_type',1),me:null,target:null,city:ls.get('lby_city','auto'),
+const S={type:1,   // 只顯示汽車（已移除機車）
+  me:null,target:null,city:ls.get('lby_city','auto'),
   segs:new Map(),spots:new Map(),loaded:new Set(),spotSegs:new Set(),sel:null,last:0,
   availAt:{},spotAt:{}};   // 上次抓取時間，避免短時間內重複請求
 const FRESH_MS=55000;
+
+// ===== 縣市資料涵蓋（自動偵測）=====
+// seg / spot：true＝有、false＝無、undefined＝還沒查過
+let COV=(()=>{const v=ls.get('lby_cov',null);return v&&v.d===new Date().toDateString()?v.m:{}})();
+const covOf=k=>{const h=(CBY[k]||{}).hint||{},m=COV[k]||{};return{seg:m.seg??h.seg,spot:m.spot??h.spot}};
+function setCov(k,key,val){
+  const m=COV[k]=COV[k]||{};if(m[key]===val)return;m[key]=val;
+  ls.set('lby_cov',{d:new Date().toDateString(),m:COV});renderCov();
+}
+// TDX 對沒有資料的縣市會回 4xx（401 金鑰問題、429 太頻繁除外）
+const isNoData=e=>/^HTTP4\d\d$/.test(String(e&&e.message))&&!/^HTTP4(01|29)$/.test(String(e.message));
 
 // ===== 地圖 =====
 const map=L.map('map',{zoomControl:false,attributionControl:true,preferCanvas:true}).setView([24.15,120.67],8);
@@ -402,15 +413,15 @@ function spotPop(p){
     ${seg?`<small>${esc(seg.name)}</small>`:''}
     <span class="spb"><a href="${sv}" target="_blank" rel="noopener">看街景</a><a class="pri" href="${nav}" target="_blank" rel="noopener">導航</a></span></div>`;
 }
-const CAR_T=[1,5,6,7,8,9,11,13,24,25],MOTO_T=[2,3,10,12];
-const sameType=t=>S.type===1?!MOTO_T.includes(t):S.type===2?!CAR_T.includes(t):true;
+// 機車類車格（機車、大型重機、身障機車、電動機車）一律不顯示
+const MOTO_T=[2,3,10,12];
 
 function draw(){
   segLayer.clearLayers();spotLayer.clearLayers();
   const z=map.getZoom(),b=map.getBounds().pad(.1);
   if(z>=SEG_ZOOM){
     if(z>=SPOT_ZOOM)for(const p of S.spots.values()){
-      if(!b.contains(p.pos)||(S.type&&p.type!=null&&!sameType(p.type)))continue;
+      if(!b.contains(p.pos)||(p.type!=null&&MOTO_T.includes(p.type)))continue;
       L.circleMarker(p.pos,{renderer:canvas,radius:z>=19?9:7,weight:2,color:'#fff',fillColor:spotCol(p),fillOpacity:1})
        .bindPopup(()=>spotPop(p),{className:'spop',closeButton:false,offset:[0,-4],autoPanPaddingTopLeft:[10,130],autoPanPaddingBottomRight:[10,Math.round(SNAP()[shIdx])+10]}).addTo(spotLayer);
     }
@@ -426,23 +437,30 @@ function draw(){
 
 // ===== 載入資料 =====
 async function loadCity(k){
-  const c=CBY[k];if(!c||!c.seg||S.loaded.has(k))return;
+  const c=CBY[k];if(!c||covOf(k).seg===false||S.loaded.has(k))return;
   // 路段基本資料一天更新一次即可，先試著用快取
   let list=null;const ck='lby_seg_'+k,cache=ls.get(ck,null);
   if(cache&&cache.d===new Date().toDateString())list=cache.v;
   if(!list){
     status('第一次載入'+c.n+'路段資料…');
-    const raw=await tdx('ParkingSegment/City/'+k,{$select:'ParkingSegmentID,ParkingSegmentName,ParkingSegmentPosition,TownName,FareDescription,Description'},'ParkingSegments');
+    let raw;
+    try{raw=await tdx('ParkingSegment/City/'+k,{$select:'ParkingSegmentID,ParkingSegmentName,ParkingSegmentPosition,TownName,FareDescription,Description'},'ParkingSegments')}
+    catch(e){if(isNoData(e)){setCov(k,'seg',false);S.loaded.add(k);status('');return}throw e}
     list=raw.filter(r=>r.ParkingSegmentPosition).map(r=>({id:r.ParkingSegmentID,name:(r.ParkingSegmentName||{}).Zh_tw||r.ParkingSegmentID,
       town:r.TownName||'',pos:[r.ParkingSegmentPosition.PositionLat,r.ParkingSegmentPosition.PositionLon],fare:r.FareDescription||'',desc:r.Description||''}));
+    if(!list.length){setCov(k,'seg',false);S.loaded.add(k);status('');return}
+    setCov(k,'seg',true);
     ls.set(ck,{d:new Date().toDateString(),v:list});
   }
   for(const s of list)S.segs.set(s.id,{...s,city:k,av:(S.segs.get(s.id)||{}).av});
   S.loaded.add(k);
 }
 async function loadAvail(k,force){
+  if(covOf(k).seg===false)return;
   if(!force&&Date.now()-(S.availAt[k]||0)<FRESH_MS)return;
-  const arr=await tdx('ParkingSegmentAvailability/City/'+k,{},'CurbParkingSegmentAvailabilities');
+  let arr;
+  try{arr=await tdx('ParkingSegmentAvailability/City/'+k,{},'CurbParkingSegmentAvailabilities')}
+  catch(e){if(isNoData(e)){S.availAt[k]=Date.now();return}throw e}
   for(const a of arr){const s=S.segs.get(a.ParkingSegmentID);if(s)s.av=a}
   S.availAt[k]=Date.now();
 }
@@ -453,18 +471,23 @@ async function loadSpots(force){
   const b=map.getBounds().pad(.2);
   const now=Date.now();
   const c=map.getCenter(),ref=[c.lat,c.lng];
-  const segs=[...S.segs.values()].filter(s=>CBY[s.city].spot&&s.pos&&b.contains(s.pos)&&(force||now-(S.spotAt[s.id]||0)>FRESH_MS))
+  const segs=[...S.segs.values()].filter(s=>covOf(s.city).spot!==false&&s.pos&&b.contains(s.pos)&&(force||now-(S.spotAt[s.id]||0)>FRESH_MS))
     .sort((a,b)=>dist(ref,a.pos)-dist(ref,b.pos)).slice(0,20);
   const byCity={};for(const s of segs)(byCity[s.city]=byCity[s.city]||[]).push(s.id);
   for(const [k,ids] of Object.entries(byCity)){
     for(let i=0;i<ids.length;i+=25){
       const chunk=ids.slice(i,i+25);const need=chunk.filter(x=>!S.spotSegs.has(x));
       if(need.length){
-        const st=await tdx('ParkingSpot/City/'+k,{$filter:orF(need),$select:'ParkingSpotID,ParkingSegmentID,Position,SpaceType'},'ParkingSegmentSpots');
+        let st;
+        try{st=await tdx('ParkingSpot/City/'+k,{$filter:orF(need),$select:'ParkingSpotID,ParkingSegmentID,Position,SpaceType'},'ParkingSegmentSpots')}
+        catch(e){if(isNoData(e)){setCov(k,'spot',false);break}throw e}
+        if(st.length)setCov(k,'spot',true);
         for(const p of st){if(!p.Position)continue;
           S.spots.set(p.ParkingSpotID,{...(S.spots.get(p.ParkingSpotID)||{}),id:p.ParkingSpotID,seg:p.ParkingSegmentID,pos:[p.Position.PositionLat,p.Position.PositionLon],type:p.SpaceType})}
         need.forEach(x=>S.spotSegs.add(x));
       }
+      // 這幾個路段根本沒有車格，就不必查即時狀態
+      if(![...S.spots.values()].some(p=>chunk.includes(p.seg))){chunk.forEach(x=>S.spotAt[x]=Date.now());continue}
       const av=await tdx('ParkingSpotAvailability/City/'+k,{$filter:orF(chunk)},'CurbSpotParkingAvailabilities');
       for(const a of av){const p=S.spots.get(a.ParkingSpotID);if(p){p.st=a.SpotStatus;p.dev=a.DeviceStatus}}
       chunk.forEach(x=>S.spotAt[x]=Date.now());
@@ -475,7 +498,7 @@ async function loadSpots(force){
 function targetCities(){
   if(S.city!=='auto')return [S.city];
   const ref=S.target||S.me||[map.getCenter().lat,map.getCenter().lng];
-  return CITIES.filter(c=>c.seg).map(c=>({k:c.k,d:dist(ref,c.c)})).sort((a,b)=>a.d-b.d)
+  return CITIES.filter(c=>covOf(c.k).seg!==false).map(c=>({k:c.k,d:dist(ref,c.c)})).sort((a,b)=>a.d-b.d)
     .filter((x,i)=>i===0||x.d<35000).slice(0,2).map(x=>x.k);
 }
 let busy=false,rateShown=0;
@@ -485,8 +508,12 @@ async function refresh(force){
   busy=true;$('btnRef').classList.add('spin');
   try{
     const sel=CBY[S.city];
-    if(sel&&!sel.seg){status(sel.n+'目前沒有開放路邊即時資料',5000);draw();return}
-    const all=targetCities();let ks=all.slice(0,1);
+    if(sel&&covOf(S.city).seg===false){status(sel.n+'目前沒有開放路邊即時資料',5000);draw();return}
+    // 最近的縣市若查無資料，就自動往下一個找（最多試 4 個）
+    let all=targetCities();
+    for(let i=0;i<4&&all[0]&&!S.loaded.has(all[0]);i++){await loadCity(all[0]);all=targetCities()}
+    if(!all.length){status(sel?sel.n+'目前沒有開放路邊即時資料':'這一帶的縣市目前沒有開放路邊即時資料',5000);draw();return}
+    let ks=all.slice(0,1);
     await loadCity(ks[0]);
     if(all[1]){
       const ref=S.target||S.me||[map.getCenter().lat,map.getCenter().lng];
@@ -522,7 +549,7 @@ function renderList(){
   updTime();
   const c=CBY[S.city];
   if(!near.length){
-    $('body').innerHTML=`<div class="empty">${c&&!c.seg?esc(c.n)+'目前沒有開放路邊即時資料，可到 ⚙ 改選其他縣市。':
+    $('body').innerHTML=`<div class="empty">${c&&covOf(S.city).seg===false?esc(c.n)+'目前沒有開放路邊即時資料，可到 ⚙ 改選其他縣市。':
       !S.segs.size?'在上方輸入地址，或按右下角 ◎ 定位，就會顯示附近的路邊空位。':
       map.getZoom()<SEG_ZOOM?'把地圖放大一點，就會顯示這一帶的路段。':'這附近沒有'+esc(STYPE[S.type])+'的即時車位資料。'}</div>`;return}
   // 有空位的排前面，再依距離
@@ -558,7 +585,7 @@ function openDet(id,fresh,fly){
     <dt>收費</dt><dd>${esc(s.fare||'—')}</dd>
     ${s.desc?`<dt>說明</dt><dd>${esc(s.desc)}</dd>`:''}
     <dt>資料時間</dt><dd>${ago(a.DataCollectTime)}</dd></dl>
-   ${CBY[s.city].spot?'<p class="note">地圖再放大，就能看到每一格的綠（空）／紅（有車）。</p>':''}</div>`;
+   ${covOf(s.city).spot!==false?'<p class="note">地圖再放大，就能看到每一格的綠（空）／紅（有車）。</p>':''}</div>`;
   if(fresh){$('body').scrollTop=0;if(shIdx===0)snapTo(1)}
   if(fly)focusOn(s.pos,Math.max(map.getZoom(),17));else if(was!==id)draw();
 }
@@ -570,7 +597,7 @@ function spotHint(){
   if(!segIn.length)return;
   const spotIn=[...S.spots.values()].filter(p=>b.contains(p.pos)).length;
   if(!spotIn){hintAt=Date.now();
-    status(segIn.some(s=>CBY[s.city].spot)?'這一帶的路段沒有提供單格資料，只能看路段剩餘格數':'這個縣市只有路段資料，沒有單格的紅綠點',5000)}
+    status(segIn.some(s=>covOf(s.city).spot!==false)?'這一帶的路段沒有提供單格資料，只能看路段剩餘格數':'這個縣市只有路段資料，沒有單格的紅綠點',5000)}
 }
 function closeDet(){S.sel=null;draw();renderList()}
 
@@ -729,8 +756,15 @@ $('favDel').addEventListener('click',()=>{if(!favEdit)return;
   status('已刪除「'+(f?f.name:'')+'」',2500)});
 
 // ===== 設定 =====
-$('covBody').innerHTML=CITIES.map(c=>`<tr><td>${esc(c.n)}</td><td class="${c.seg?'ok':'no'}">${c.seg?'有':'無'}</td><td class="${c.spot?'ok':'no'}">${c.spot?'有':'無'}</td></tr>`).join('');
-$('city').innerHTML='<option value="auto">自動（依位置／搜尋地址）</option>'+CITIES.map(c=>`<option value="${c.k}">${esc(c.n)}${c.seg?'':'（無資料）'}</option>`).join('');
+// 涵蓋表與縣市下拉：有／無／未確認（第一次查詢該縣市後會自動更新）
+function renderCov(){
+  const cell=v=>v===true?'<td class="ok">有</td>':v===false?'<td class="no">無</td>':'<td class="no">未確認</td>';
+  $('covBody').innerHTML=CITIES.map(c=>{const v=covOf(c.k);return `<tr><td>${esc(c.n)}</td>${cell(v.seg)}${cell(v.seg===false?false:v.spot)}</tr>`}).join('');
+  const cur=$('city').value||S.city;
+  $('city').innerHTML='<option value="auto">自動（依位置／搜尋地址）</option>'+CITIES.map(c=>`<option value="${c.k}">${esc(c.n)}${covOf(c.k).seg===false?'（無資料）':''}</option>`).join('');
+  $('city').value=cur;
+}
+renderCov();
 $('city').value=S.city;
 function openSet(){const c=ls.get('lby_cred',{});$('cid').value=c.id||'';$('csec').value=c.sec||'';$('setMsg').textContent='';$('ovSet').classList.add('on')}
 const closeSet=()=>$('ovSet').classList.remove('on');
@@ -749,11 +783,11 @@ $('btnDiag').addEventListener('click',async()=>{
   const b=map.getBounds(),c=map.getCenter();
   w('縮放層級：'+map.getZoom()+'（17 以上才顯示單格）');
   w('畫面中心：'+c.lat.toFixed(5)+', '+c.lng.toFixed(5));
-  w('判斷縣市：'+targetCities().map(k=>CBY[k].n+(CBY[k].spot?'(有單格)':'(無單格)')).join('、'));
+  w('判斷縣市：'+targetCities().map(k=>CBY[k].n+({true:'(有單格)',false:'(無單格)'}[covOf(k).spot]||'(單格未確認)')).join('、'));
   const segIn=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos));
   w('畫面內路段：'+segIn.length+'　有剩餘資料：'+segIn.filter(s=>s.av).length);
   w('畫面內已載入車格：'+[...S.spots.values()].filter(p=>b.contains(p.pos)).length);
-  const pick=segIn.filter(s=>CBY[s.city].spot).slice(0,5);
+  const pick=segIn.filter(s=>covOf(s.city).spot!==false).slice(0,5);
   if(!pick.length){w('→ 畫面內沒有「有單格資料縣市」的路段');return}
   w('測試路段：'+pick.map(s=>s.id).join(', '));
   const k=pick[0].city;
@@ -777,10 +811,7 @@ $('btnDiag').addEventListener('click',async()=>{
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
   const c=CBY[S.city];S.sel=null;if(c)focusOn(c.c,15);else if(S.target||S.me)focusOn(S.target||S.me,17);refresh()});
 
-// ===== 車種、定位、更新 =====
-document.querySelectorAll('.chip').forEach(b=>{b.setAttribute('aria-pressed',+b.dataset.t===S.type);
-  b.addEventListener('click',()=>{S.type=+b.dataset.t;ls.set('lby_type',S.type);
-    document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();if(S.sel)openDet(S.sel)})});
+// ===== 定位、更新 =====
 function locate(fly){
   if(!navigator.geolocation){status('這個瀏覽器不支援定位',4000);refresh();return}
   status('定位中…');
