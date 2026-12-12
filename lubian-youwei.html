@@ -58,6 +58,7 @@ button{cursor:pointer}
 .fr .ft{flex:1}.fr .ft b{display:block;font-weight:500}.fr .ft small{display:block;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fr .ed{flex:none;width:44px;height:44px;border:0;background:none;color:var(--mute);font-size:17px;border-radius:22px}
 .fr.add .fi{background:var(--blue);color:#fff}
+.fr.hint{min-height:48px;color:var(--mute)}
 .kinds{display:flex;gap:8px}
 .kinds button{flex:1;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:15px}
 .kinds button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:500}
@@ -76,7 +77,7 @@ button{cursor:pointer}
 <div class="bar">
   <form class="srch" id="srch" role="search" autocomplete="off">
     <span class="logo" aria-hidden="true">P</span>
-    <input id="addr" type="search" enterkeyhint="search" placeholder="搜尋地址或地點" aria-label="輸入詳細地址">
+    <input id="addr" type="search" enterkeyhint="search" placeholder="搜尋景點、飯店或地址" aria-label="輸入詳細地址">
     <button type="button" class="ic" id="addrX" aria-label="清除地址" hidden>✕</button>
     <button type="button" class="ic star" id="btnStar" aria-label="加入我的最愛" hidden>☆</button>
     <button type="submit" class="ic go" id="addrGo" hidden>搜尋</button>
@@ -114,6 +115,7 @@ button{cursor:pointer}
 .det h2{margin:2px 0 0;font-size:21px;line-height:1.3}
 .det .sub{color:var(--mute);font-size:14px;margin:2px 0 10px}
 .big{display:flex;gap:10px;margin:0 0 10px}
+.cov td.chk{color:var(--blue);text-align:center}
 .warn{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#fff4e0;color:#7a4a00;font-size:14px;line-height:1.5}
 @media (prefers-color-scheme:dark){.warn{background:#3a2a10;color:#f3d39a}}
 .big div{flex:1;background:var(--soft);border-radius:12px;padding:8px 12px}
@@ -183,6 +185,8 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
   <div class="acts"><button class="btn" id="btnAll">檢查全台縣市</button></div>
   <pre class="diag" id="diag" hidden></pre>
   <h3>全台資料涵蓋</h3>
+  <div class="acts"><button class="btn pri" id="btnUnk">一鍵確認「未確認」的縣市</button></div>
+  <p class="note" id="unkMsg">不用移動地圖，會直接向 TDX 逐一確認，表格會即時更新。</p>
   <table class="cov"><thead><tr><th>縣市</th><th>路段剩餘</th><th>單格空位</th></tr></thead><tbody id="covBody"></tbody></table>
   <p class="note">「未確認」的縣市會在第一次查詢時自動檢查。只有裝了偵測器的路段才有即時資料，約每分鐘更新，到現場時可能已被停走。金鑰申請：<a href="https://tdx.transportdata.tw/">tdx.transportdata.tw</a> → 會員中心 → 資料存取金鑰。</p>
 </div></div>
@@ -680,6 +684,63 @@ async function geocode(q){
   if(road&&road!==normAddr(q)){try{const r=await geoOSM(road);if(r){r.rough=true;return r}}catch(e){}}
   return null;
 }
+// ===== 地點建議（景點／飯店／一般地點）=====
+const SG_ICON={scenic:'🏞️',hotel:'🏨',food:'🍴',place:'📍'};
+const SG_KIND={scenic:'景點',hotel:'住宿',food:'餐廳',place:'地點'};
+const nm=x=>String(x||'').replace(/臺/g,'台').replace(/\s+/g,'').toLowerCase();
+const odq=x=>x.replace(/'/g,"''");
+// 台／臺 兩種寫法都查
+const nameFilter=(f,q)=>[...new Set([q,q.replace(/台/g,'臺'),q.replace(/臺/g,'台')])].map(v=>`contains(${f},'${odq(v)}')`).join(' or ');
+async function tdxTour(kind,q){
+  const [path,field]={scenic:['ScenicSpot','ScenicSpotName'],hotel:['Hotel','HotelName']}[kind];
+  const t=await token();
+  const qs=new URLSearchParams({$format:'JSON',$top:'6',$filter:nameFilter(field,q)});
+  const r=await tdxFetch('https://tdx.transportdata.tw/api/basic/v2/Tourism/'+path+'?'+qs.toString().replace(/\+/g,'%20'),{headers:{authorization:'Bearer '+t}});
+  if(!r.ok)return [];
+  const j=await r.json();
+  return (Array.isArray(j)?j:[]).map(x=>{const P=x.Position||{},la=+P.PositionLat,lo=+P.PositionLon;
+    return x[field]&&inTW(la,lo)?{kind,name:x[field],sub:x.Address||x.City||'',pos:[la,lo]}:null}).filter(Boolean);
+}
+async function photon(q){
+  const c=refPoint().p;
+  const r=await fetch('https://photon.komoot.io/api/?limit=8&bbox=117.8,21.8,122.3,26.5&lat='+c[0].toFixed(4)+'&lon='+c[1].toFixed(4)+'&q='+encodeURIComponent(q));
+  if(!r.ok)return [];
+  const j=await r.json();
+  return (j.features||[]).map(f=>{const p=f.properties||{},g=f.geometry&&f.geometry.coordinates;
+    if(!g||!p.name)return null;const pos=[+g[1],+g[0]];if(!inTW(pos[0],pos[1]))return null;
+    const v=p.osm_value||'',k=p.osm_key||'';
+    const kind=/hotel|hostel|motel|guest_house|apartment|chalet/.test(v)?'hotel'
+      :/restaurant|cafe|fast_food|food_court|bar|pub/.test(v)?'food'
+      :(k==='tourism'||k==='historic'||/attraction|museum|viewpoint|park|zoo|theme_park|gallery|temple/.test(v))?'scenic':'place';
+    const sub=[p.city||p.county||p.state,p.district||p.locality,p.street?p.street+(p.housenumber?p.housenumber+'號':''):''].filter(Boolean).join(' ');
+    return{kind,name:p.name,sub,pos}}).filter(Boolean);
+}
+// 合併、去重、排序（名稱越像、離目前位置越近越前面）
+async function fetchSug(q){
+  const jobs=[photon(q)];
+  if(ls.get('lby_cred',null)&&!cooling())jobs.unshift(tdxTour('scenic',q),tdxTour('hotel',q));
+  const res=await Promise.allSettled(jobs);
+  const out=[];
+  for(const x of res.flatMap(r=>r.status==='fulfilled'?r.value:[])){
+    const a=nm(x.name);
+    if(!out.some(y=>dist(x.pos,y.pos)<200&&(nm(y.name).includes(a)||a.includes(nm(y.name)))))out.push(x)}
+  const qq=nm(q),ref=refPoint().p;
+  const sc=x=>{const a=nm(x.name);return (a===qq?3:a.startsWith(qq)?2:a.includes(qq)?1:0)*1e7-dist(ref,x.pos)};
+  return out.sort((a,b)=>sc(b)-sc(a)).slice(0,8);
+}
+let SUG={q:'',list:[],loading:false},sugT,sugSeq=0;
+function querySug(){
+  const q=$('addr').value.trim();clearTimeout(sugT);
+  if(q.length<2){SUG={q,list:[],loading:false};return}
+  if(q===SUG.q)return;
+  SUG={q,list:[],loading:true};const my=++sugSeq;
+  sugT=setTimeout(async()=>{
+    let list=[];try{list=await fetchSug(q)}catch(e){}
+    if(my!==sugSeq)return;
+    SUG={q,list,loading:false};if(!$('drop').hidden)renderDrop();
+  },350);
+}
+const looksAddr=q=>/\d+\s*號|[路街]\S*\d|段|巷|弄/.test(q);
 function setTarget(pos,label){
   S.target=pos;
   const icon=L.divIcon({className:'',iconSize:null,html:'<div class="tg"></div>'});
@@ -713,9 +774,14 @@ function goPlace(pos,label,text,rough){
 }
 async function doSearch(q){
   if(!q)return;
-  closeDrop();$('addr').blur();status('搜尋地址中…');
-  const r=await geocode(q);
-  if(!r){status('找不到這個地址，試試加上縣市或改寫路名',5000);return}
+  closeDrop();$('addr').blur();status('搜尋中…');
+  clearTimeout(sugT);const ready=SUG.q===q&&!SUG.loading;sugSeq++;   // 取消還在等的建議查詢
+  const poi=async()=>{const l=ready&&SUG.list.length?SUG.list:await fetchSug(q).catch(()=>[]);
+    return l[0]?{pos:l[0].pos,label:l[0].name}:null};
+  let r=null;
+  if(looksAddr(q)){r=await geocode(q);if(!r)r=await poi()}
+  else{r=await poi();if(!r)r=await geocode(q)}
+  if(!r){status('找不到這個地點，試試輸入完整名稱或地址',5000);return}
   // 最近搜尋存「文字＋座標」，下次點選不必再查
   ls.set('lby_recent2',[{q,pos:r.pos},...ls.get('lby_recent2',[]).filter(x=>x.q!==q)].slice(0,6));
   goPlace(r.pos,r.label,q,r.rough);
@@ -729,25 +795,37 @@ function renderDrop(){
   const rc=ls.get('lby_recent2',[]).filter(r=>m(r.q)&&!favs().some(f=>f.addr===r.q)).slice(0,5);
   // 還沒設定住家／公司時，給捷徑
   const miss=['home','work'].filter(k=>!favs().some(f=>f.kind===k));
-  let h='<h4>我的最愛</h4>';
+  let h='';
+  if(S.typing&&q.length>=2){
+    h+='<h4>搜尋建議</h4>';
+    if(SUG.q!==q||SUG.loading)h+='<div class="fr hint"><span class="fi">…</span><span class="ft"><small>搜尋景點、飯店、地點中…</small></span></div>';
+    else if(!SUG.list.length)h+='<div class="fr hint"><span class="fi">?</span><span class="ft"><small>沒有找到符合的地點，按「搜尋」改用地址查詢</small></span></div>';
+    else{const ref=refPoint().p;h+=SUG.list.map((x,i)=>`<button class="fr" data-sg="${i}"><span class="fi">${SG_ICON[x.kind]}</span>
+      <span class="ft"><b>${esc(x.name)}</b><small>${SG_KIND[x.kind]}・${esc(fmtD(dist(ref,x.pos)))}${x.sub?'・'+esc(x.sub):''}</small></span></button>`).join('')}
+  }
+  const typingQ=S.typing&&!!q;
+  if(fv.length||!typingQ)h+='<h4>我的最愛</h4>';
   h+=fv.map(f=>`<div class="fr" role="button" tabindex="0" data-go="${esc(f.id)}"><span class="fi">${(KIND[f.kind]||KIND.other).i}</span>
      <span class="ft"><b>${esc(f.name)}</b><small>${esc(f.addr)}</small></span>
      <button class="ed" data-edit="${esc(f.id)}" aria-label="編輯 ${esc(f.name)}">✎</button></div>`).join('');
-  h+=miss.map(k=>`<button class="fr" data-addk="${k}"><span class="fi">${KIND[k].i}</span><span class="ft"><b>設定${KIND[k].n}</b><small>點一下就能直接查${KIND[k].n}附近的車位</small></span></button>`).join('');
-  h+=`<button class="fr add" data-addk="other"><span class="fi">＋</span><span class="ft"><b>新增地點</b></span></button>`;
+  if(!typingQ)h+=miss.map(k=>`<button class="fr" data-addk="${k}"><span class="fi">${KIND[k].i}</span><span class="ft"><b>設定${KIND[k].n}</b><small>點一下就能直接查${KIND[k].n}附近的車位</small></span></button>`).join('');
+  if(!typingQ)h+=`<button class="fr add" data-addk="other"><span class="fi">＋</span><span class="ft"><b>新增地點</b></span></button>`;
   if(rc.length)h+='<h4>最近搜尋</h4>'+rc.map((r,i)=>`<button class="fr" data-rc="${i}"><span class="fi">↺</span><span class="ft"><b>${esc(r.q)}</b></span></button>`).join('');
   $('drop').innerHTML=h;$('drop')._rc=rc;
 }
 function openDrop(){renderDrop();$('drop').hidden=false}
 function closeDrop(){$('drop').hidden=true}
 $('addr').addEventListener('focus',()=>{if(shIdx===2)snapTo(1);openDrop()});
-$('addr').addEventListener('input',()=>{S.typing=true;syncSearchBtns();openDrop()});
+$('addr').addEventListener('input',()=>{S.typing=true;syncSearchBtns();querySug();openDrop()});
 // 在下拉清單上按下時不要讓輸入框失焦（避免清單先消失）
 $('drop').addEventListener('pointerdown',e=>{if(!e.target.closest('input'))e.preventDefault()});
 $('drop').addEventListener('click',e=>{
   const ed=e.target.closest('[data-edit]');if(ed){e.stopPropagation();closeDrop();openFav(ed.dataset.edit);return}
   const go=e.target.closest('[data-go]');if(go){const f=favs().find(x=>x.id===go.dataset.go);if(f)goPlace(f.pos,f.name,f.name);return}
   const ak=e.target.closest('[data-addk]');if(ak){closeDrop();openFav(null,{kind:ak.dataset.addk});return}
+  const sg=e.target.closest('[data-sg]');if(sg){const x=SUG.list[+sg.dataset.sg];if(x){
+    ls.set('lby_recent2',[{q:x.name,pos:x.pos},...ls.get('lby_recent2',[]).filter(r=>r.q!==x.name)].slice(0,6));
+    goPlace(x.pos,x.name,x.name)}return}
   const rc=e.target.closest('[data-rc]');if(rc){const r=$('drop')._rc[+rc.dataset.rc];if(r)goPlace(r.pos,r.q,r.q)}
 });
 $('drop').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-go]'))e.target.click()});
@@ -804,9 +882,17 @@ $('favDel').addEventListener('click',()=>{if(!favEdit)return;
 
 // ===== 設定 =====
 // 涵蓋表與縣市下拉：有／無／未確認（第一次查詢該縣市後會自動更新）
+let CHECKING=null,checkBusy=false;   // 正在檢查的縣市、是否有一批檢查在跑
+// 還有「未確認」欄位的縣市
+const unknownCities=()=>CITIES.filter(c=>{const v=covOf(c.k);return v.seg===undefined||(v.seg!==false&&v.spot===undefined)}).map(c=>c.k);
 function renderCov(){
   const cell=v=>v===true?'<td class="ok">有</td>':v===false?'<td class="no">無</td>':'<td class="no">未確認</td>';
-  $('covBody').innerHTML=CITIES.map(c=>{const v=covOf(c.k);return `<tr><td>${esc(c.n)}</td>${cell(v.seg)}${cell(v.seg===false?false:v.spot)}</tr>`}).join('');
+  $('covBody').innerHTML=CITIES.map(c=>{const v=covOf(c.k);
+    if(CHECKING===c.k)return `<tr><td>${esc(c.n)}</td><td colspan="2" class="chk">檢查中…</td></tr>`;
+    return `<tr><td>${esc(c.n)}</td>${cell(v.seg)}${cell(v.seg===false?false:v.spot)}</tr>`}).join('');
+  const unk=unknownCities().length;
+  $('btnUnk').disabled=checkBusy||!unk;
+  $('btnUnk').textContent=checkBusy?'確認中…':unk?`一鍵確認「未確認」的縣市（${unk} 個）`:'全部縣市都已確認 ✓';
   const cur=$('city').value||S.city;
   $('city').innerHTML='<option value="auto">自動（依位置／搜尋地址）</option>'+CITIES.map(c=>`<option value="${c.k}">${esc(c.n)}${covOf(c.k).seg===false?'（無資料）':''}</option>`).join('');
   $('city').value=cur;
@@ -877,43 +963,65 @@ $('btnDiag').addEventListener('click',async()=>{
   refresh(true);
 });
 // 全台檢查：逐一向 TDX 查每個縣市的路段、座標、剩餘車位、單格資料，並更新涵蓋表
+// 檢查單一縣市：路段、座標、剩餘車位、單格；回傳一行結果
+async function checkCity(k){
+  const c=CBY[k];let line=c.n.padEnd(4,'　')+'　';
+  CHECKING=k;renderCov();
+  try{
+    let segs;
+    try{segs=await tdx('ParkingSegment/City/'+k,{$top:5},'ParkingSegments')}
+    catch(e){if(isNoData(e)){segs=[]}else throw e}
+    if(!segs.length){setCov(k,'seg',false);setCov(k,'spot',false);return{line:line+'路段✗',ok:false,done:true}}
+    setCov(k,'seg',true);
+    const pn=segs.filter(x=>segPos(x)).length;
+    line+='路段✓　座標'+(pn===segs.length?'✓':pn?'⚠'+pn+'/'+segs.length:'✗');
+    // 剩餘車位：拿這幾個路段代碼去查，確認對得上
+    let av=[];
+    try{av=await tdx('ParkingSegmentAvailability/City/'+k,{$filter:orF(segs.map(x=>x.ParkingSegmentID))},'CurbParkingSegmentAvailabilities')}
+    catch(e){if(!isNoData(e))throw e}
+    if(av.length){
+      const hasCar=av.some(a=>(a.Availabilities||[]).some(v=>v.SpaceType===1));
+      line+='　剩餘✓'+(hasCar?'':'(只有總數)');
+    }else{
+      let any=[];try{any=await tdx('ParkingSegmentAvailability/City/'+k,{$top:1},'CurbParkingSegmentAvailabilities')}catch(e){if(!isNoData(e))throw e}
+      line+=any.length?'　剩餘⚠代碼對不上':'　剩餘✗';
+    }
+    let sp=[];
+    try{sp=await tdx('ParkingSpot/City/'+k,{$top:1},'ParkingSegmentSpots')}catch(e){if(!isNoData(e))throw e}
+    setCov(k,'spot',sp.length>0);line+='　單格'+(sp.length?'✓':'✗');
+    // 清掉快取，下次用新的判定重新載入
+    ls.set('lby_seg_'+k,null);S.loaded.delete(k);
+    return{line,ok:!!(pn&&av.length),done:true};
+  }catch(e){return{line:line+'⚠查詢失敗：'+errText(e),ok:false,done:false}}
+  finally{CHECKING=null;renderCov()}
+}
+// 逐一檢查一批縣市（同一時間只跑一批）
+async function checkCities(keys,onLine){
+  if(checkBusy)return null;checkBusy=true;$('btnAll').disabled=true;
+  const r={ok:0,done:0,fail:0};
+  try{
+    for(const [i,k] of keys.entries()){
+      status(`確認中 ${i+1}／${keys.length}：${CBY[k].n}…`);
+      const x=await checkCity(k);
+      if(x.done)r.done++;else r.fail++;if(x.ok)r.ok++;
+      onLine&&onLine(x.line,i,keys.length);
+    }
+  }finally{checkBusy=false;$('btnAll').disabled=false;status('');renderCov()}
+  refresh(true);return r;
+}
+$('btnUnk').addEventListener('click',async()=>{
+  const keys=unknownCities();if(!keys.length)return;
+  $('unkMsg').textContent='確認中，約需 '+Math.max(10,keys.length*3)+' 秒，可以先關閉設定，背景會繼續跑…';
+  const r=await checkCities(keys,(l,i,n)=>{$('unkMsg').textContent=`已完成 ${i+1}／${n} 個縣市…`});
+  if(!r){$('unkMsg').textContent='另一個檢查正在進行，請稍候再試';return}
+  $('unkMsg').textContent=`完成：確認了 ${r.done} 個縣市`+(r.fail?`，${r.fail} 個查詢失敗（可能是 TDX 暫時限制，稍後再按一次）`:'')+'。';
+});
 $('btnAll').addEventListener('click',async()=>{
-  const btn=$('btnAll');if(btn.disabled)return;btn.disabled=true;
   const out=$('diag');out.hidden=false;const L2=['全台縣市檢查（✓有 ✗無 ⚠異常）'];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
-  out.textContent=L2[0];let okN=0;
-  for(const c of CITIES){
-    const k=c.k;let line=c.n.padEnd(4,'　')+'　';
-    status('檢查中：'+c.n+'…');
-    try{
-      let segs;
-      try{segs=await tdx('ParkingSegment/City/'+k,{$top:5},'ParkingSegments')}
-      catch(e){if(isNoData(e)){segs=[]}else throw e}
-      if(!segs.length){setCov(k,'seg',false);setCov(k,'spot',false);w(line+'路段✗');continue}
-      setCov(k,'seg',true);
-      const pn=segs.filter(x=>segPos(x)).length;
-      line+='路段✓　座標'+(pn===segs.length?'✓':pn?'⚠'+pn+'/'+segs.length:'✗');
-      // 剩餘車位：拿這幾個路段代碼去查，確認對得上
-      let av=[];
-      try{av=await tdx('ParkingSegmentAvailability/City/'+k,{$filter:orF(segs.map(x=>x.ParkingSegmentID))},'CurbParkingSegmentAvailabilities')}
-      catch(e){if(!isNoData(e))throw e}
-      if(av.length){
-        const hasCar=av.some(a=>(a.Availabilities||[]).some(v=>v.SpaceType===1));
-        line+='　剩餘✓'+(hasCar?'':'(只有總數)');
-      }else{
-        let any=[];try{any=await tdx('ParkingSegmentAvailability/City/'+k,{$top:1},'CurbParkingSegmentAvailabilities')}catch(e){if(!isNoData(e))throw e}
-        line+=any.length?'　剩餘⚠代碼對不上':'　剩餘✗';
-      }
-      let sp=[];
-      try{sp=await tdx('ParkingSpot/City/'+k,{$top:1},'ParkingSegmentSpots')}catch(e){if(!isNoData(e))throw e}
-      setCov(k,'spot',sp.length>0);line+='　單格'+(sp.length?'✓':'✗');
-      if(pn&&av.length)okN++;
-      // 清掉快取，下次用新的判定重新載入
-      ls.set('lby_seg_'+k,null);S.loaded.delete(k);
-      w(line);
-    }catch(e){w(line+'⚠查詢失敗：'+errText(e))}
-  }
-  w('—— 完成：'+okN+' 個縣市可以正常顯示 ——');
-  status('');btn.disabled=false;refresh(true);
+  out.textContent=L2[0];
+  const r=await checkCities(CITIES.map(c=>c.k),l=>w(l));
+  if(!r){w('另一個檢查正在進行，請稍候再試');return}
+  w('—— 完成：'+r.ok+' 個縣市可以正常顯示 ——');
 });
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
   if(COV[S.city]&&COV[S.city].seg===false){delete COV[S.city];ls.set('lby_cov',{d:new Date().toDateString(),m:COV});S.loaded.delete(S.city);renderCov()}
