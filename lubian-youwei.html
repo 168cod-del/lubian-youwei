@@ -175,7 +175,7 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
   <select id="city"></select>
   <p class="note">平常用「自動」即可：會依你的位置或搜尋的地址自動判斷。</p>
   <h3>資料診斷</h3>
-  <p class="note">地圖上看不到紅綠點時，先把地圖移到那一帶並放大，再按這裡，把結果截圖回報。</p>
+  <p class="note">某個縣市沒有顯示、或看不到紅綠點時，先把地圖移到那一帶，再按這裡，把結果截圖回報。按下後也會重新偵測該縣市。</p>
   <div class="acts"><button class="btn" id="btnDiag">檢查目前畫面的資料</button></div>
   <pre class="diag" id="diag" hidden></pre>
   <h3>全台資料涵蓋</h3>
@@ -335,8 +335,8 @@ function setCov(k,key,val){
   const m=COV[k]=COV[k]||{};if(m[key]===val)return;m[key]=val;
   ls.set('lby_cov',{d:new Date().toDateString(),m:COV});renderCov();
 }
-// TDX 對沒有資料的縣市會回 4xx（401 金鑰問題、429 太頻繁除外）
-const isNoData=e=>/^HTTP4\d\d$/.test(String(e&&e.message))&&!/^HTTP4(01|29)$/.test(String(e.message));
+// TDX 對沒有資料的縣市會回 400／404；403（額度、權限）、401、429 都不算「無資料」
+const isNoData=e=>/^HTTP40[04]$/.test(String(e&&e.message));
 
 // ===== 地圖 =====
 const map=L.map('map',{zoomControl:false,attributionControl:true,preferCanvas:true}).setView([24.15,120.67],8);
@@ -436,6 +436,18 @@ function draw(){
 }
 
 // ===== 載入資料 =====
+// 從路段資料取出座標：先用 ParkingSegmentPosition，沒有就用 Geometry（WKT 線段取中間點）
+const inTW=(la,lo)=>la>20.5&&la<26.8&&lo>117.8&&lo<122.5;
+function segPos(r){
+  const P=r.ParkingSegmentPosition;
+  if(P){const la=+P.PositionLat,lo=+P.PositionLon;
+    if(inTW(la,lo))return[la,lo];if(inTW(lo,la))return[lo,la]}   // 有些資料經緯度放反
+  const g=typeof r.Geometry==='string'?r.Geometry:typeof r.ParkingSegmentGeometry==='string'?r.ParkingSegmentGeometry:'';
+  const pts=[...g.matchAll(/(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)].map(m=>[+m[2],+m[1]]).filter(([la,lo])=>inTW(la,lo));
+  return pts.length?pts[Math.floor(pts.length/2)]:null;
+}
+const toSeg=r=>{const pos=segPos(r);return pos&&{id:r.ParkingSegmentID,name:(r.ParkingSegmentName||{}).Zh_tw||r.ParkingSegmentID,
+  town:r.TownName||'',pos,fare:r.FareDescription||'',desc:r.Description||''}};
 async function loadCity(k){
   const c=CBY[k];if(!c||covOf(k).seg===false||S.loaded.has(k))return;
   // 路段基本資料一天更新一次即可，先試著用快取
@@ -446,9 +458,16 @@ async function loadCity(k){
     let raw;
     try{raw=await tdx('ParkingSegment/City/'+k,{$select:'ParkingSegmentID,ParkingSegmentName,ParkingSegmentPosition,TownName,FareDescription,Description'},'ParkingSegments')}
     catch(e){if(isNoData(e)){setCov(k,'seg',false);S.loaded.add(k);status('');return}throw e}
-    list=raw.filter(r=>r.ParkingSegmentPosition).map(r=>({id:r.ParkingSegmentID,name:(r.ParkingSegmentName||{}).Zh_tw||r.ParkingSegmentID,
-      town:r.TownName||'',pos:[r.ParkingSegmentPosition.PositionLat,r.ParkingSegmentPosition.PositionLon],fare:r.FareDescription||'',desc:r.Description||''}));
-    if(!list.length){setCov(k,'seg',false);S.loaded.add(k);status('');return}
+    // TDX 真的沒有這個縣市的路段，才記成「無資料」
+    if(!raw.length){setCov(k,'seg',false);S.loaded.add(k);status('');return}
+    list=raw.map(toSeg).filter(Boolean);
+    // 有路段但都沒有座標：改抓完整欄位（含 Geometry）再試一次
+    if(!list.length){
+      status('重新讀取'+c.n+'路段座標…');
+      const full=await tdx('ParkingSegment/City/'+k,{},'ParkingSegments');
+      list=full.map(toSeg).filter(Boolean);
+    }
+    if(!list.length){setCov(k,'seg',true);S.loaded.add(k);status(c.n+'的路段沒有提供座標，暫時無法顯示在地圖上',8000);return}
     setCov(k,'seg',true);
     ls.set(ck,{d:new Date().toDateString(),v:list});
   }
@@ -498,8 +517,9 @@ async function loadSpots(force){
 function targetCities(){
   if(S.city!=='auto')return [S.city];
   const ref=S.target||S.me||[map.getCenter().lat,map.getCenter().lng];
+  // 只找縣市中心 60 公里內的（第二個縣市 35 公里內），避免跑去載很遠的縣市
   return CITIES.filter(c=>covOf(c.k).seg!==false).map(c=>({k:c.k,d:dist(ref,c.c)})).sort((a,b)=>a.d-b.d)
-    .filter((x,i)=>i===0||x.d<35000).slice(0,2).map(x=>x.k);
+    .filter((x,i)=>x.d<(i===0?60000:35000)).slice(0,2).map(x=>x.k);
 }
 let busy=false,rateShown=0;
 async function refresh(force){
@@ -780,35 +800,47 @@ $('btnSave').addEventListener('click',async()=>{
 // 診斷：直接向 TDX 查目前畫面內幾個路段的單格資料，列出筆數與欄位，方便找出問題
 $('btnDiag').addEventListener('click',async()=>{
   const out=$('diag');out.hidden=false;const L2=[];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
-  const b=map.getBounds(),c=map.getCenter();
-  w('縮放層級：'+map.getZoom()+'（17 以上才顯示單格）');
+  const b=map.getBounds(),c=map.getCenter(),ctr=[c.lat,c.lng];
+  // 要檢查的縣市：手動選的，或離畫面中心最近的（不管之前是否判定無資料）
+  const k=S.city!=='auto'?S.city:CITIES.map(x=>({k:x.k,d:dist(ctr,x.c)})).sort((a,b)=>a.d-b.d)[0].k;
+  const cn=CBY[k].n,cv=covOf(k);
+  w('縮放層級：'+map.getZoom()+'（14 以上顯示路段，17 以上顯示單格）');
   w('畫面中心：'+c.lat.toFixed(5)+', '+c.lng.toFixed(5));
-  w('判斷縣市：'+targetCities().map(k=>CBY[k].n+({true:'(有單格)',false:'(無單格)'}[covOf(k).spot]||'(單格未確認)')).join('、'));
+  w('檢查縣市：'+cn+'（'+k+'）　先前判定：路段'+({true:'有',false:'無'}[cv.seg]||'未確認')+'／單格'+({true:'有',false:'無'}[cv.spot]||'未確認'));
+  w('自動判斷要載入：'+(targetCities().map(x=>CBY[x].n).join('、')||'（無）'));
+  const mine=[...S.segs.values()].filter(s=>s.city===k);
+  w('已載入'+cn+'路段：'+mine.length+'　其中有剩餘資料：'+mine.filter(s=>s.av).length);
   const segIn=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos));
   w('畫面內路段：'+segIn.length+'　有剩餘資料：'+segIn.filter(s=>s.av).length);
-  w('畫面內已載入車格：'+[...S.spots.values()].filter(p=>b.contains(p.pos)).length);
-  const pick=segIn.filter(s=>covOf(s.city).spot!==false).slice(0,5);
-  if(!pick.length){w('→ 畫面內沒有「有單格資料縣市」的路段');return}
-  w('測試路段：'+pick.map(s=>s.id).join(', '));
-  const k=pick[0].city;
+  // 清掉這個縣市的判定與快取，讓下次重新偵測
+  delete COV[k];ls.set('lby_cov',{d:new Date().toDateString(),m:COV});ls.set('lby_seg_'+k,null);S.loaded.delete(k);renderCov();
+  w('—— 直接向 TDX 查 '+cn+' ——');
+  let segIds=[];
   try{
-    const st=await tdx('ParkingSpot/City/'+k,{$filter:orF(pick.map(s=>s.id))},'ParkingSegmentSpots');
-    w('ParkingSpot 筆數：'+st.length);
-    if(st[0])w('範例：'+JSON.stringify(st[0]).slice(0,300));
-    w('車格類型分佈：'+JSON.stringify(st.reduce((m,x)=>(m[x.SpaceType]=(m[x.SpaceType]||0)+1,m),{})));
-  }catch(e){w('ParkingSpot 失敗：'+errText(e))}
+    const r=await tdx('ParkingSegment/City/'+k,{$top:3},'ParkingSegments');
+    w('ParkingSegment 取 3 筆：'+r.length+' 筆');
+    if(r[0]){w('欄位：'+Object.keys(r[0]).join(', '));w('範例：'+JSON.stringify(r[0]).slice(0,400));
+      w('座標解析：'+r.map(x=>{const p=segPos(x);return p?p.map(v=>v.toFixed(5)).join(','):'✗無座標'}).join('　'))}
+    segIds=r.map(x=>x.ParkingSegmentID);
+  }catch(e){w('ParkingSegment 失敗：'+errText(e))}
   try{
-    const av=await tdx('ParkingSpotAvailability/City/'+k,{$filter:orF(pick.map(s=>s.id))},'CurbSpotParkingAvailabilities');
-    w('ParkingSpotAvailability 筆數：'+av.length);
-    if(av[0])w('範例：'+JSON.stringify(av[0]).slice(0,300));
-  }catch(e){w('ParkingSpotAvailability 失敗：'+errText(e))}
-  // 不加篩選、只取 3 筆，確認這個縣市到底有沒有單格資料
+    const a=await tdx('ParkingSegmentAvailability/City/'+k,{$top:3},'CurbParkingSegmentAvailabilities');
+    w('ParkingSegmentAvailability 取 3 筆：'+a.length+' 筆');
+    if(a[0])w('範例：'+JSON.stringify(a[0]).slice(0,400));
+    if(segIds.length){
+      const m=await tdx('ParkingSegmentAvailability/City/'+k,{$filter:orF(segIds)},'CurbParkingSegmentAvailabilities');
+      w('上面 3 個路段代碼在剩餘資料裡找得到：'+m.length+' 筆'+(m.length?'':'（路段代碼對不上）'));
+    }
+  }catch(e){w('ParkingSegmentAvailability 失敗：'+errText(e))}
   try{
     const any=await tdx('ParkingSpot/City/'+k,{$top:3},'ParkingSegmentSpots');
-    w('不篩選取 3 筆：'+any.length+(any[0]?'，路段代碼例：'+any.map(x=>x.ParkingSegmentID).join(', '):''));
-  }catch(e){w('不篩選查詢失敗：'+errText(e))}
+    w('ParkingSpot 取 3 筆：'+any.length+' 筆'+(any[0]?'，車格類型：'+any.map(x=>x.SpaceType).join(','):''));
+  }catch(e){w('ParkingSpot 失敗：'+errText(e))}
+  w('—— 已清除'+cn+'的判定，關閉設定後會重新載入 ——');
+  refresh(true);
 });
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
+  if(COV[S.city]&&COV[S.city].seg===false){delete COV[S.city];ls.set('lby_cov',{d:new Date().toDateString(),m:COV});S.loaded.delete(S.city);renderCov()}
   const c=CBY[S.city];S.sel=null;if(c)focusOn(c.c,15);else if(S.target||S.me)focusOn(S.target||S.me,17);refresh()});
 
 // ===== 定位、更新 =====
