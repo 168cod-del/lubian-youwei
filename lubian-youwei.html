@@ -116,6 +116,7 @@ button{cursor:pointer}
 .det .sub{color:var(--mute);font-size:14px;margin:2px 0 10px}
 .big{display:flex;gap:10px;margin:0 0 10px}
 .cov td.chk{color:var(--blue);text-align:center}
+#unkMsg{white-space:pre-line}
 .warn{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:#fff4e0;color:#7a4a00;font-size:14px;line-height:1.5}
 @media (prefers-color-scheme:dark){.warn{background:#3a2a10;color:#f3d39a}}
 .big div{flex:1;background:var(--soft);border-radius:12px;padding:8px 12px}
@@ -274,7 +275,8 @@ async function tdxFetch(url,opt,retry=0){
   // 冷卻中：不放棄，等冷卻結束再送（最多等 6 秒），超過才交給下一輪自動更新
   if(cooling()){const w=coolUntil-Date.now();if(w>6000)throw new Error('RATE');await sleep(w+100)}
   const run=gate.then(async()=>{const w=lastReq+GAP_MS-Date.now();if(w>0)await sleep(w);lastReq=Date.now();
-    return fetch(url,opt)});
+    const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
+    return fetch(url,{...opt,signal:ac.signal}).finally(()=>clearTimeout(tm))});
   gate=run.catch(()=>{});
   const r=await run;
   if(r.status===429){
@@ -314,6 +316,7 @@ async function tdx(path,params={},arrKey){
       if(r.status!==401)break;
     }
     if(!r.ok)throw new Error('HTTP'+r.status);
+    tdxOkAt=Date.now();
     const j=await r.json();
     const arr=Array.isArray(j)?j:(j[arrKey]||Object.values(j).find(Array.isArray)||[]);
     out.push(...arr);
@@ -325,6 +328,7 @@ function errText(e){const m=String(e&&e.message||e);
   if(m==='NOKEY')return '請先按 ⚙ 設定 TDX 金鑰';
   if(m==='BADKEY')return '金鑰不正確，請到設定檢查';
   if(m==='RATE'||m==='RATE429')return 'TDX 暫時限制請求，約 '+Math.max(1,Math.ceil((coolUntil-Date.now())/1000))+' 秒後自動恢復，畫面先顯示上次的資料';
+  if(e&&e.name==='AbortError')return 'TDX 回應逾時（超過 20 秒）';
   if(e instanceof TypeError)return '連不到 TDX（網路或瀏覽器擋住了跨站請求）';
   return '讀取失敗：'+m}
 
@@ -345,6 +349,18 @@ function setCov(k,key,val){
 }
 // TDX 對沒有資料的縣市會回 400／404；403（額度、權限）、401、429 都不算「無資料」
 const isNoData=e=>/^HTTP40[04]$/.test(String(e&&e.message));
+// TDX 對沒資料的縣市回錯誤時，常沒附跨站許可（CORS），瀏覽器只看得到「連線失敗」。
+// 這時先確認 TDX 本身連得上（最近 30 秒有成功、或拿臺北試一筆），連得上就判定為該縣市沒有資料。
+let tdxOkAt=0;
+async function tdxReachable(){
+  if(Date.now()-tdxOkAt<30000)return true;
+  try{await tdx('ParkingSegment/City/Taipei',{$top:1},'ParkingSegments');return true}catch(e){return false}
+}
+async function noData(e){
+  if(isNoData(e))return true;
+  if(e instanceof TypeError&&e.name!=='AbortError')return await tdxReachable();
+  return false;
+}
 
 // ===== 地圖 =====
 const map=L.map('map',{zoomControl:false,attributionControl:true,preferCanvas:true}).setView([24.15,120.67],8);
@@ -486,7 +502,7 @@ async function loadCity(k){
     status('第一次載入'+c.n+'路段資料…');
     let raw;
     try{raw=await tdx('ParkingSegment/City/'+k,{$select:'ParkingSegmentID,ParkingSegmentName,ParkingSegmentPosition,TownName,FareDescription,Description'},'ParkingSegments')}
-    catch(e){if(isNoData(e)){setCov(k,'seg',false);S.loaded.add(k);status('');return}throw e}
+    catch(e){if(await noData(e)){setCov(k,'seg',false);S.loaded.add(k);status('');return}throw e}
     // TDX 真的沒有這個縣市的路段，才記成「無資料」
     if(!raw.length){setCov(k,'seg',false);S.loaded.add(k);status('');return}
     list=raw.map(toSeg).filter(Boolean);
@@ -508,7 +524,7 @@ async function loadAvail(k,force){
   if(!force&&Date.now()-(S.availAt[k]||0)<FRESH_MS)return;
   let arr;
   try{arr=await tdx('ParkingSegmentAvailability/City/'+k,{},'CurbParkingSegmentAvailabilities')}
-  catch(e){if(isNoData(e)){S.availAt[k]=Date.now();return}throw e}
+  catch(e){if(await noData(e)){S.availAt[k]=Date.now();return}throw e}
   for(const a of arr){const s=S.segs.get(a.ParkingSegmentID);if(s)s.av=a}
   S.availAt[k]=Date.now();
 }
@@ -528,7 +544,7 @@ async function loadSpots(force){
       if(need.length){
         let st;
         try{st=await tdx('ParkingSpot/City/'+k,{$filter:orF(need),$select:'ParkingSpotID,ParkingSegmentID,Position,SpaceType'},'ParkingSegmentSpots')}
-        catch(e){if(isNoData(e)){setCov(k,'spot',false);break}throw e}
+        catch(e){if(await noData(e)){setCov(k,'spot',false);break}throw e}
         if(st.length)setCov(k,'spot',true);
         for(const p of st){if(!p.Position)continue;
           S.spots.set(p.ParkingSpotID,{...(S.spots.get(p.ParkingSpotID)||{}),id:p.ParkingSpotID,seg:p.ParkingSegmentID,pos:[p.Position.PositionLat,p.Position.PositionLon],type:p.SpaceType})}
@@ -970,7 +986,7 @@ async function checkCity(k){
   try{
     let segs;
     try{segs=await tdx('ParkingSegment/City/'+k,{$top:5},'ParkingSegments')}
-    catch(e){if(isNoData(e)){segs=[]}else throw e}
+    catch(e){if(await noData(e)){segs=[]}else throw e}
     if(!segs.length){setCov(k,'seg',false);setCov(k,'spot',false);return{line:line+'路段✗',ok:false,done:true}}
     setCov(k,'seg',true);
     const pn=segs.filter(x=>segPos(x)).length;
@@ -978,16 +994,16 @@ async function checkCity(k){
     // 剩餘車位：拿這幾個路段代碼去查，確認對得上
     let av=[];
     try{av=await tdx('ParkingSegmentAvailability/City/'+k,{$filter:orF(segs.map(x=>x.ParkingSegmentID))},'CurbParkingSegmentAvailabilities')}
-    catch(e){if(!isNoData(e))throw e}
+    catch(e){if(!(await noData(e)))throw e}
     if(av.length){
       const hasCar=av.some(a=>(a.Availabilities||[]).some(v=>v.SpaceType===1));
       line+='　剩餘✓'+(hasCar?'':'(只有總數)');
     }else{
-      let any=[];try{any=await tdx('ParkingSegmentAvailability/City/'+k,{$top:1},'CurbParkingSegmentAvailabilities')}catch(e){if(!isNoData(e))throw e}
+      let any=[];try{any=await tdx('ParkingSegmentAvailability/City/'+k,{$top:1},'CurbParkingSegmentAvailabilities')}catch(e){if(!(await noData(e)))throw e}
       line+=any.length?'　剩餘⚠代碼對不上':'　剩餘✗';
     }
     let sp=[];
-    try{sp=await tdx('ParkingSpot/City/'+k,{$top:1},'ParkingSegmentSpots')}catch(e){if(!isNoData(e))throw e}
+    try{sp=await tdx('ParkingSpot/City/'+k,{$top:1},'ParkingSegmentSpots')}catch(e){if(!(await noData(e)))throw e}
     setCov(k,'spot',sp.length>0);line+='　單格'+(sp.length?'✓':'✗');
     // 清掉快取，下次用新的判定重新載入
     ls.set('lby_seg_'+k,null);S.loaded.delete(k);
@@ -1012,9 +1028,10 @@ async function checkCities(keys,onLine){
 $('btnUnk').addEventListener('click',async()=>{
   const keys=unknownCities();if(!keys.length)return;
   $('unkMsg').textContent='確認中，約需 '+Math.max(10,keys.length*3)+' 秒，可以先關閉設定，背景會繼續跑…';
-  const r=await checkCities(keys,(l,i,n)=>{$('unkMsg').textContent=`已完成 ${i+1}／${n} 個縣市…`});
+  const bad=[];
+  const r=await checkCities(keys,(l,i,n)=>{if(l.includes('⚠查詢失敗'))bad.push(l.replace(/\s+/g,' '));$('unkMsg').textContent=`已完成 ${i+1}／${n} 個縣市…`});
   if(!r){$('unkMsg').textContent='另一個檢查正在進行，請稍候再試';return}
-  $('unkMsg').textContent=`完成：確認了 ${r.done} 個縣市`+(r.fail?`，${r.fail} 個查詢失敗（可能是 TDX 暫時限制，稍後再按一次）`:'')+'。';
+  $('unkMsg').textContent=`完成：確認了 ${r.done} 個縣市`+(r.fail?`，${r.fail} 個查詢失敗，稍後再按一次會補查：\n`+bad.join('\n'):'')+'。';
 });
 $('btnAll').addEventListener('click',async()=>{
   const out=$('diag');out.hidden=false;const L2=['全台縣市檢查（✓有 ✗無 ⚠異常）'];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
