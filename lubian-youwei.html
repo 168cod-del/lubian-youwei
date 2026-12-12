@@ -188,12 +188,13 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
   <h3>全台資料涵蓋</h3>
   <div class="acts"><button class="btn pri" id="btnUnk">一鍵確認「未確認」的縣市</button></div>
   <p class="note" id="unkMsg">不用移動地圖，會直接向 TDX 逐一確認，表格會即時更新。</p>
-  <table class="cov"><thead><tr><th>縣市</th><th>路段剩餘</th><th>單格空位</th></tr></thead><tbody id="covBody"></tbody></table>
+  <table class="cov"><thead><tr><th>縣市</th><th>路段剩餘</th><th>單格空位</th><th>停車場</th></tr></thead><tbody id="covBody"></tbody></table>
   <p class="note">「未確認」的縣市會在第一次查詢時自動檢查。只有裝了偵測器的路段才有即時資料，約每分鐘更新，到現場時可能已被停走。金鑰申請：<a href="https://tdx.transportdata.tw/">tdx.transportdata.tw</a> → 會員中心 → 資料存取金鑰。</p>
 </div></div>
 
 <style>
 .pin{transform:translate(-50%,-50%);min-width:36px;height:36px;padding:0 8px;border-radius:18px;border:2.5px solid #fff;color:#fff;font:700 16px/31px "Noto Sans TC",system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px #0004;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pin.pk{border-radius:9px;padding:0 7px}
 .pin.sel{transform:translate(-50%,-50%) scale(1.3);box-shadow:0 0 0 4px #1f5fbf,0 3px 10px #0006}
 .tg{width:28px;height:28px;transform:translate(-50%,-100%) rotate(-45deg);margin-top:-4px;border-radius:50% 50% 50% 0;background:#e0245e;border:3px solid #fff;box-shadow:0 2px 6px #0005}
 .leaflet-container{font-family:inherit}
@@ -213,31 +214,32 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 if(!window.L){document.getElementById('status').textContent='地圖程式庫載入失敗，請重新整理或換個網路再試';}
 {
 // ===== 全台 22 縣市 =====
-// 哪些縣市有資料不寫死：第一次用到時直接向 TDX 查，查不到就記成「無資料」（每天重新確認一次）
-// hint：目前已知有資料的縣市，只用來在還沒查過前顯示「有」
+// hint：TDX「ParkingSegment/City/{City}」Swagger 下拉選單列出的 11 個縣市＝有路段資料；
+// 不在清單上的縣市直接視為無資料（不再向 TDX 查詢；「檢查全台縣市」仍會重查，TDX 之後新增也查得到）。
+// 單格（spot）沒寫的，由「一鍵確認」自動查。
 const CITIES=[
- {k:'Keelung',n:'基隆市',c:[25.128,121.739]},
+ {k:'Keelung',n:'基隆市',c:[25.128,121.739],hint:{seg:false,spot:false}},
  {k:'Taipei',n:'臺北市',c:[25.047,121.535],hint:{seg:true,spot:true}},
  {k:'NewTaipei',n:'新北市',c:[25.012,121.465],hint:{seg:true,spot:true}},
  {k:'Taoyuan',n:'桃園市',c:[24.993,121.301],hint:{seg:true}},
- {k:'Hsinchu',n:'新竹市',c:[24.804,120.969]},
- {k:'HsinchuCounty',n:'新竹縣',c:[24.839,121.010]},
- {k:'MiaoliCounty',n:'苗栗縣',c:[24.560,120.821]},
+ {k:'Hsinchu',n:'新竹市',c:[24.804,120.969],hint:{seg:false,spot:false}},
+ {k:'HsinchuCounty',n:'新竹縣',c:[24.839,121.010],hint:{seg:true}},
+ {k:'MiaoliCounty',n:'苗栗縣',c:[24.560,120.821],hint:{seg:false,spot:false}},
  {k:'Taichung',n:'臺中市',c:[24.148,120.674],hint:{seg:true,spot:true}},
  {k:'ChanghuaCounty',n:'彰化縣',c:[24.081,120.538],hint:{seg:true}},
- {k:'NantouCounty',n:'南投縣',c:[23.910,120.684]},
- {k:'YunlinCounty',n:'雲林縣',c:[23.708,120.431]},
- {k:'Chiayi',n:'嘉義市',c:[23.480,120.449]},
- {k:'ChiayiCounty',n:'嘉義縣',c:[23.459,120.293]},
+ {k:'NantouCounty',n:'南投縣',c:[23.910,120.684],hint:{seg:false,spot:false}},
+ {k:'YunlinCounty',n:'雲林縣',c:[23.708,120.431],hint:{seg:false,spot:false}},
+ {k:'Chiayi',n:'嘉義市',c:[23.480,120.449],hint:{seg:false,spot:false}},
+ {k:'ChiayiCounty',n:'嘉義縣',c:[23.459,120.293],hint:{seg:false,spot:false}},
  {k:'Tainan',n:'臺南市',c:[22.993,120.204],hint:{seg:true,spot:true}},
  {k:'Kaohsiung',n:'高雄市',c:[22.627,120.301],hint:{seg:true,spot:true}},
  {k:'PingtungCounty',n:'屏東縣',c:[22.672,120.488],hint:{seg:true,spot:true}},
- {k:'YilanCounty',n:'宜蘭縣',c:[24.757,121.753]},
- {k:'HualienCounty',n:'花蓮縣',c:[23.977,121.604]},
- {k:'TaitungCounty',n:'臺東縣',c:[22.756,121.150]},
- {k:'PenghuCounty',n:'澎湖縣',c:[23.566,119.579]},
- {k:'KinmenCounty',n:'金門縣',c:[24.432,118.318]},
- {k:'LienchiangCounty',n:'連江縣',c:[26.158,119.951]}];
+ {k:'YilanCounty',n:'宜蘭縣',c:[24.757,121.753],hint:{seg:false,spot:false}},
+ {k:'HualienCounty',n:'花蓮縣',c:[23.977,121.604],hint:{seg:true}},
+ {k:'TaitungCounty',n:'臺東縣',c:[22.756,121.150],hint:{seg:false,spot:false}},
+ {k:'PenghuCounty',n:'澎湖縣',c:[23.566,119.579],hint:{seg:true}},
+ {k:'KinmenCounty',n:'金門縣',c:[24.432,118.318],hint:{seg:false,spot:false}},
+ {k:'LienchiangCounty',n:'連江縣',c:[26.158,119.951],hint:{seg:false,spot:false}}];
 const CBY=Object.fromEntries(CITIES.map(c=>[c.k,c]));
 const API='https://tdx.transportdata.tw/api/basic/v1/Parking/OnStreet/';
 const AUTH='https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token';
@@ -312,7 +314,7 @@ async function tdx(path,params={},arrKey){
     let r;
     for(let tryN=0;tryN<2;tryN++){
       const t=await token(tryN>0);
-      r=await tdxFetch(API+path+'?'+q.toString().replace(/\+/g,'%20'),{headers:{authorization:'Bearer '+t}});
+      r=await tdxFetch((path.startsWith('http')?'':API)+path+'?'+q.toString().replace(/\+/g,'%20'),{headers:{authorization:'Bearer '+t}});
       if(r.status!==401)break;
     }
     if(!r.ok)throw new Error('HTTP'+r.status);
@@ -341,11 +343,12 @@ const FRESH_MS=55000;
 
 // ===== 縣市資料涵蓋（自動偵測）=====
 // seg / spot：true＝有、false＝無、undefined＝還沒查過
-let COV=(()=>{const v=ls.get('lby_cov',null);return v&&v.d===new Date().toDateString()?v.m:{}})();
+const COV_VER=2;   // 改版時遞增，讓舊判定作廢
+let COV=(()=>{const v=ls.get('lby_cov',null);return v&&v.ver===COV_VER&&v.d===new Date().toDateString()?v.m:{}})();
 const covOf=k=>{const h=(CBY[k]||{}).hint||{},m=COV[k]||{};return{seg:m.seg??h.seg,spot:m.spot??h.spot}};
 function setCov(k,key,val){
   const m=COV[k]=COV[k]||{};if(m[key]===val)return;m[key]=val;
-  ls.set('lby_cov',{d:new Date().toDateString(),m:COV});renderCov();
+  ls.set('lby_cov',{ver:COV_VER,d:new Date().toDateString(),m:COV});renderCov();
 }
 // TDX 對沒有資料的縣市會回 400／404；403（額度、權限）、401、429 都不算「無資料」
 const isNoData=e=>/^HTTP40[04]$/.test(String(e&&e.message));
@@ -477,6 +480,10 @@ function draw(){
       L.marker(s.pos,{icon,title:s.name,zIndexOffset:s.id===S.sel?900:0}).on('click',()=>openDet(s.id,true)).addTo(segLayer);
     }
   }
+  if(z>=12)for(const p of [...S.parks.values()].filter(p=>p.av&&b.contains(p.pos)).slice(0,300)){
+    const v=segAv(p);if(!v)continue;const icon=L.divIcon({className:'',iconSize:null,html:`<div class="pin pk${p.id===S.sel?' sel':''}" style="background:${colOf(v)}">P ${esc(v&&v.f>=0?v.f:'?')}</div>`});
+    L.marker(p.pos,{icon,title:p.name,zIndexOffset:p.id===S.sel?900:500}).on('click',()=>openDet(p.id,true)).addTo(segLayer);
+  }
   if(!S.sel)renderList();
 }
 
@@ -558,6 +565,73 @@ async function loadSpots(force){
     }
   }
 }
+// ===== 機場停車場（TDX 路外停車 OffStreet）=====
+// 靠近機場（8 公里內）才載入；TDX 沒有該機場資料就記成無，不再查
+const AIRPORTS=[
+ {k:'TPE',n:'桃園國際機場',c:[25.0777,121.2328]},{k:'TSA',n:'臺北松山機場',c:[25.0694,121.5525]},
+ {k:'RMQ',n:'臺中國際機場',c:[24.2647,120.6206]},{k:'KHH',n:'高雄國際機場',c:[22.5771,120.3500]},
+ {k:'TNN',n:'臺南機場',c:[22.9504,120.2057]},{k:'CYI',n:'嘉義機場',c:[23.4618,120.3928]},
+ {k:'HUN',n:'花蓮機場',c:[24.0231,121.6162]},{k:'TTT',n:'臺東豐年機場',c:[22.7550,121.1018]},
+ {k:'MZG',n:'澎湖馬公機場',c:[23.5687,119.6282]},{k:'KNH',n:'金門尚義機場',c:[24.4279,118.3592]},
+ {k:'LZN',n:'馬祖南竿機場',c:[26.1598,119.9582]},{k:'MFK',n:'馬祖北竿機場',c:[26.2241,120.0028]}];
+const APBY=Object.fromEntries(AIRPORTS.map(a=>[a.k,a]));
+const PK_API='https://tdx.transportdata.tw/api/basic/v1/Parking/OffStreet/';
+S.parks=new Map();S.apLoaded=new Set();S.apAvailAt={};
+// 停車場來源：機場 {t:'Airport',k:'TPE'}、縣市 {t:'City',k:'Taipei'}；判定存在 COV 的 AP_／PK_ 鍵
+const srcKey=x=>(x.t==='Airport'?'AP_':'PK_')+x.k;
+const srcNo=x=>COV[srcKey(x)]&&COV[srcKey(x)].seg===false;
+const apNo=k=>srcNo({t:'Airport',k});
+const pkOf=k=>{const m=COV['PK_'+k];return m?m.seg:undefined};   // 縣市停車場：true／false／undefined
+function parkPos(r){
+  const P=r.CarParkPosition||r.Position;
+  if(P){const la=+P.PositionLat,lo=+P.PositionLon;if(inTW(la,lo))return[la,lo];if(inTW(lo,la))return[lo,la]}
+  return segPos({Geometry:r.Geometry||r.CarParkGeometry});
+}
+// 載入某個來源的停車場基本資料（每天快取一次）
+async function loadParkSrc(x){
+  const sk=srcKey(x);if(srcNo(x)||S.apLoaded.has(sk))return;
+  const srcName=x.t==='Airport'?APBY[x.k].n:CBY[x.k].n;
+  let list=null;const ck='lby_pk_'+sk,cache=ls.get(ck,null);
+  if(cache&&cache.d===new Date().toDateString())list=cache.v;
+  if(!list){
+    if(x.t==='City')status('第一次載入'+srcName+'停車場資料…');
+    let raw;
+    try{raw=await tdx(PK_API+'CarPark/'+x.t+'/'+x.k,{},'CarParks')}
+    catch(e){if(await noData(e)){setCov(sk,'seg',false);S.apLoaded.add(sk);return}throw e}
+    list=raw.map(r=>{const pos=parkPos(r);return pos&&{id:'P:'+x.k+':'+r.CarParkID,name:(r.CarParkName||{}).Zh_tw||r.CarParkID,
+      pos,addr:r.Address||'',fare:r.FareDescription||'',desc:r.Description||'',src:x.k,srcName,air:x.t==='Airport'}}).filter(Boolean);
+    if(!list.length){setCov(sk,'seg',false);S.apLoaded.add(sk);return}
+    ls.set(ck,{d:new Date().toDateString(),v:list});
+  }
+  for(const p of list)S.parks.set(p.id,{...p,av:(S.parks.get(p.id)||{}).av});
+  S.apLoaded.add(sk);
+}
+async function loadParkAvail(x,force){
+  const sk=srcKey(x);
+  if(!force&&Date.now()-(S.apAvailAt[sk]||0)<FRESH_MS)return;
+  let arr=[];
+  try{arr=await tdx(PK_API+'ParkingAvailability/'+x.t+'/'+x.k,{},'ParkingAvailabilities')}
+  catch(e){if(!(await noData(e)))throw e}
+  let n=0;for(const a of arr){const p=S.parks.get('P:'+x.k+':'+a.CarParkID);if(p){p.av=a;n++}}
+  // 縣市：有停車場但沒有任何即時剩餘數，就當作沒有停車場即時資料
+  if(x.t==='City')setCov(sk,'seg',n>0);
+  S.apAvailAt[sk]=Date.now();
+}
+const nearAirports=()=>{const ref=refPoint().p;return AIRPORTS.filter(a=>!apNo(a.k)&&dist(ref,a.c)<8000)};
+// 要載入停車場的縣市：手動選的，或離目前位置最近的 1～2 個
+function parkCities(){
+  if(S.city!=='auto')return pkOf(S.city)===false?[]:[S.city];
+  const ref=refPoint().p;
+  return CITIES.filter(c=>pkOf(c.k)!==false).map(c=>({k:c.k,d:dist(ref,c.c)})).sort((a,b)=>a.d-b.d)
+    .filter((x,i)=>x.d<(i===0?60000:25000)).slice(0,2).map(x=>x.k);
+}
+const parkSrcs=()=>[...nearAirports().map(a=>({t:'Airport',k:a.k})),...parkCities().map(k=>({t:'City',k}))];
+async function loadParks(force){
+  for(const x of parkSrcs()){
+    try{await loadParkSrc(x);if([...S.parks.values()].some(p=>p.src===x.k))await loadParkAvail(x,force)}
+    catch(e){if(String(e.message).startsWith('RATE'))throw e}   // 其他錯誤不影響路邊資料
+  }
+}
 // 依目的地／位置決定要載入哪些縣市：最近的兩個有資料的縣市（處理臺北／新北這類交界）
 function targetCities(){
   if(S.city!=='auto')return [S.city];
@@ -572,12 +646,14 @@ async function refresh(force){
   if(cooling()){if(force)status(errText(new Error('RATE')),4000);return}
   busy=true;$('btnRef').classList.add('spin');
   try{
+    await loadParks(force);
+    const hasPk=()=>{const ref=refPoint().p;return [...S.parks.values()].some(p=>dist(ref,p.pos)<8000)};
     const sel=CBY[S.city];
-    if(sel&&covOf(S.city).seg===false){status(sel.n+'目前沒有開放路邊即時資料',5000);draw();return}
+    if(sel&&covOf(S.city).seg===false){if(!hasPk())status(sel.n+'目前沒有開放路邊即時資料',5000);draw();return}
     // 最近的縣市若查無資料，就自動往下一個找（最多試 4 個）
     let all=targetCities();
     for(let i=0;i<4&&all[0]&&!S.loaded.has(all[0]);i++){await loadCity(all[0]);all=targetCities()}
-    if(!all.length){status(sel?sel.n+'目前沒有開放路邊即時資料':'這一帶的縣市目前沒有開放路邊即時資料',5000);draw();return}
+    if(!all.length){if(!hasPk())status(sel?sel.n+'目前沒有開放路邊即時資料':'這一帶的縣市目前沒有開放路邊即時資料',5000);draw();return}
     let ks=all.slice(0,1);
     await loadCity(ks[0]);
     if(all[1]){
@@ -608,9 +684,10 @@ function refPoint(){
 }
 function renderList(){
   const {p:ref,w}=refPoint();
-  const near=[...S.segs.values()].filter(s=>s.pos).map(s=>({s,d:dist(ref,s.pos),v:segAv(s)})).filter(x=>x.d<3000&&x.v).sort((a,b)=>a.d-b.d);
+  const near=[...[...S.segs.values()].filter(s=>s.pos).map(s=>({s,d:dist(ref,s.pos),v:segAv(s),sub:s.town})).filter(x=>x.d<3000&&x.v),
+    ...[...S.parks.values()].map(p=>({s:p,d:dist(ref,p.pos),v:segAv(p),sub:(p.srcName||'')+(p.air?'停車場':'・停車場'),pk:1})).filter(x=>x.d<5000&&x.v)].sort((a,b)=>a.d-b.d);
   const free=near.filter(x=>x.v.f>0);
-  $('sumL').textContent=near.length?`${w} 3 公里內 ${free.length} 段有空位`:'附近路段';
+  $('sumL').textContent=near.length?`${w}附近 ${free.length} 處有空位`:'附近路段';
   updTime();
   const c=CBY[S.city];
   if(!near.length){
@@ -619,9 +696,9 @@ function renderList(){
       map.getZoom()<SEG_ZOOM?'把地圖放大一點，就會顯示這一帶的路段。':'這附近沒有'+esc(STYPE[S.type])+'的即時車位資料。'}</div>`;return}
   // 有空位的排前面，再依距離
   const rows=[...free,...near.filter(x=>!(x.v.f>0))].slice(0,40);
-  $('body').innerHTML=rows.map(({s,d,v})=>`<button class="row" data-id="${esc(s.id)}">
-    <span class="num" style="background:${colOf(v)}">${v.f>=0?esc(v.f):'?'}</span>
-    <span class="t"><b>${esc(s.name)}</b><small>${esc(s.town)}・共 ${esc(v.t??'—')} 格</small></span>
+  $('body').innerHTML=rows.map(({s,d,v,sub,pk})=>`<button class="row" data-id="${esc(s.id)}">
+    <span class="num" style="background:${colOf(v)}${pk?';border-radius:9px':''}">${v.f>=0?esc(v.f):'?'}</span>
+    <span class="t"><b>${pk?'🅿️ ':''}${esc(s.name)}</b><small>${esc(sub)}・共 ${esc(v.t??'—')} 格</small></span>
     <span class="d">${fmtD(d)}</span></button>`).join('');
 }
 $('body').addEventListener('click',e=>{
@@ -631,6 +708,7 @@ $('body').addEventListener('click',e=>{
 
 // ===== 路段詳情（顯示在抽屜裡，地圖仍看得到位置） =====
 function openDet(id,fresh,fly){
+  if(String(id).startsWith('P:'))return openPark(id,fresh,fly);
   const s=S.segs.get(id);if(!s)return;
   const was=S.sel;S.sel=id;
   const a=s.av||{};const v=segAv(s);const st=spotStats(id),mm=mismatchNote(v,st);
@@ -665,6 +743,30 @@ function spotHint(){
   const spotIn=[...S.spots.values()].filter(p=>b.contains(p.pos)).length;
   if(!spotIn){hintAt=Date.now();
     status(segIn.some(s=>covOf(s.city).spot!==false)?'這一帶的路段沒有提供單格資料，只能看路段剩餘格數':'這個縣市只有路段資料，沒有單格的紅綠點',5000)}
+}
+function openPark(id,fresh,fly){
+  const p=S.parks.get(id);if(!p)return;
+  const was=S.sel;S.sel=id;
+  const a=p.av||{};const v=segAv(p);
+  const by=(a.Availabilities||[]).filter(x=>x.SpaceType!==0&&!MOTO_T.includes(x.SpaceType)).map(x=>`${esc(STYPE[x.SpaceType]||'類型'+x.SpaceType)} ${x.AvailableSpaces>=0?esc(x.AvailableSpaces):'?'}／${esc(x.NumberOfSpaces)}`).join('、');
+  const nav=`https://www.google.com/maps/dir/?api=1&destination=${p.pos[0]},${p.pos[1]}&travelmode=driving`;
+  const sv=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.pos[0]},${p.pos[1]}`;
+  const d=S.target?'離目的地 '+fmtD(dist(S.target,p.pos)):S.me?'離你 '+fmtD(dist(S.me,p.pos)):'';
+  $('sumL').textContent='停車場詳情';$('sumR').textContent=STYPE[S.type];
+  $('body').innerHTML=`<div class="det"><div class="dtop"><button class="back" data-back>‹ 返回清單</button><span class="dact"><a class="nav sv" href="${sv}" target="_blank" rel="noopener">看街景</a><a class="nav" href="${nav}" target="_blank" rel="noopener">導航 ›</a></span></div>
+   <h2>🅿️ ${esc(p.name)}</h2><p class="sub">${esc(p.srcName||'')}${p.air?'':'・路外停車場'}${d?'・'+d:''}</p>
+   <div class="big"><div><b style="color:${colOf(v)}">${v&&v.f>=0?esc(v.f):'?'}</b><span>${esc(STYPE[S.type])}剩餘</span></div>
+   <div><b>${v&&v.t!=null?esc(v.t):'—'}</b><span>總格數</span></div></div>
+   <dl class="kv">
+    ${by?`<dt>各類車格</dt><dd>${by}</dd>`:''}
+    <dt>狀態</dt><dd>${esc(FULL[a.FullStatus]??'—')}・${esc(SERVICE[a.ServiceStatus]??CHARGE[a.ChargeStatus]??'—')}</dd>
+    <dt>收費</dt><dd>${esc(p.fare||'—')}</dd>
+    ${p.addr?`<dt>地址</dt><dd>${esc(p.addr)}</dd>`:''}
+    ${p.desc?`<dt>說明</dt><dd>${esc(p.desc)}</dd>`:''}
+    <dt>資料時間</dt><dd>${ago(a.DataCollectTime)}</dd></dl>
+   <p class="note">停車場資料來自 TDX 路外停車，約每分鐘更新；部分停車場的剩餘數由業者提供，請以現場為準。</p></div>`;
+  if(fresh){$('body').scrollTop=0;if(shIdx===0)snapTo(1)}
+  if(fly)focusOn(p.pos,Math.max(map.getZoom(),16));else if(was!==id)draw();
 }
 function closeDet(){S.sel=null;draw();renderList()}
 
@@ -900,12 +1002,12 @@ $('favDel').addEventListener('click',()=>{if(!favEdit)return;
 // 涵蓋表與縣市下拉：有／無／未確認（第一次查詢該縣市後會自動更新）
 let CHECKING=null,checkBusy=false;   // 正在檢查的縣市、是否有一批檢查在跑
 // 還有「未確認」欄位的縣市
-const unknownCities=()=>CITIES.filter(c=>{const v=covOf(c.k);return v.seg===undefined||(v.seg!==false&&v.spot===undefined)}).map(c=>c.k);
+const unknownCities=()=>CITIES.filter(c=>{const v=covOf(c.k);return v.seg===undefined||(v.seg!==false&&v.spot===undefined)||pkOf(c.k)===undefined}).map(c=>c.k);
 function renderCov(){
   const cell=v=>v===true?'<td class="ok">有</td>':v===false?'<td class="no">無</td>':'<td class="no">未確認</td>';
   $('covBody').innerHTML=CITIES.map(c=>{const v=covOf(c.k);
-    if(CHECKING===c.k)return `<tr><td>${esc(c.n)}</td><td colspan="2" class="chk">檢查中…</td></tr>`;
-    return `<tr><td>${esc(c.n)}</td>${cell(v.seg)}${cell(v.seg===false?false:v.spot)}</tr>`}).join('');
+    if(CHECKING===c.k)return `<tr><td>${esc(c.n)}</td><td colspan="3" class="chk">檢查中…</td></tr>`;
+    return `<tr><td>${esc(c.n)}</td>${cell(v.seg)}${cell(v.seg===false?false:v.spot)}${cell(pkOf(c.k))}</tr>`}).join('');
   const unk=unknownCities().length;
   $('btnUnk').disabled=checkBusy||!unk;
   $('btnUnk').textContent=checkBusy?'確認中…':unk?`一鍵確認「未確認」的縣市（${unk} 個）`:'全部縣市都已確認 ✓';
@@ -942,7 +1044,7 @@ $('btnDiag').addEventListener('click',async()=>{
   const segIn=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos));
   w('畫面內路段：'+segIn.length+'　有剩餘資料：'+segIn.filter(s=>s.av).length);
   // 清掉這個縣市的判定與快取，讓下次重新偵測
-  delete COV[k];ls.set('lby_cov',{d:new Date().toDateString(),m:COV});ls.set('lby_seg_'+k,null);S.loaded.delete(k);renderCov();
+  delete COV[k];ls.set('lby_cov',{ver:COV_VER,d:new Date().toDateString(),m:COV});ls.set('lby_seg_'+k,null);S.loaded.delete(k);renderCov();
   w('—— 直接向 TDX 查 '+cn+' ——');
   let segIds=[];
   try{
@@ -980,14 +1082,20 @@ $('btnDiag').addEventListener('click',async()=>{
 });
 // 全台檢查：逐一向 TDX 查每個縣市的路段、座標、剩餘車位、單格資料，並更新涵蓋表
 // 檢查單一縣市：路段、座標、剩餘車位、單格；回傳一行結果
-async function checkCity(k){
+async function checkCity(k,full){
   const c=CBY[k];let line=c.n.padEnd(4,'　')+'　';
   CHECKING=k;renderCov();
   try{
+    // 路外停車場：有沒有即時剩餘車位
+    let pk=[];
+    try{pk=await tdx(PK_API+'ParkingAvailability/City/'+k,{$top:3},'ParkingAvailabilities')}catch(e){if(!(await noData(e)))throw e}
+    setCov('PK_'+k,'seg',pk.length>0);S.apLoaded.delete('PK_'+k);
+    const pkTxt='　停車場'+(pk.length?'✓':'✗');
+    if(!full&&covOf(k).seg===false)return{line:line+'路段✗'+pkTxt,ok:pk.length>0,done:true};
     let segs;
     try{segs=await tdx('ParkingSegment/City/'+k,{$top:5},'ParkingSegments')}
     catch(e){if(await noData(e)){segs=[]}else throw e}
-    if(!segs.length){setCov(k,'seg',false);setCov(k,'spot',false);return{line:line+'路段✗',ok:false,done:true}}
+    if(!segs.length){setCov(k,'seg',false);setCov(k,'spot',false);return{line:line+'路段✗'+pkTxt,ok:pk.length>0,done:true}}
     setCov(k,'seg',true);
     const pn=segs.filter(x=>segPos(x)).length;
     line+='路段✓　座標'+(pn===segs.length?'✓':pn?'⚠'+pn+'/'+segs.length:'✗');
@@ -1007,18 +1115,18 @@ async function checkCity(k){
     setCov(k,'spot',sp.length>0);line+='　單格'+(sp.length?'✓':'✗');
     // 清掉快取，下次用新的判定重新載入
     ls.set('lby_seg_'+k,null);S.loaded.delete(k);
-    return{line,ok:!!(pn&&av.length),done:true};
+    return{line:line+pkTxt,ok:!!(pn&&av.length)||pk.length>0,done:true};
   }catch(e){return{line:line+'⚠查詢失敗：'+errText(e),ok:false,done:false}}
   finally{CHECKING=null;renderCov()}
 }
 // 逐一檢查一批縣市（同一時間只跑一批）
-async function checkCities(keys,onLine){
+async function checkCities(keys,onLine,full){
   if(checkBusy)return null;checkBusy=true;$('btnAll').disabled=true;
   const r={ok:0,done:0,fail:0};
   try{
     for(const [i,k] of keys.entries()){
       status(`確認中 ${i+1}／${keys.length}：${CBY[k].n}…`);
-      const x=await checkCity(k);
+      const x=await checkCity(k,full);
       if(x.done)r.done++;else r.fail++;if(x.ok)r.ok++;
       onLine&&onLine(x.line,i,keys.length);
     }
@@ -1036,12 +1144,12 @@ $('btnUnk').addEventListener('click',async()=>{
 $('btnAll').addEventListener('click',async()=>{
   const out=$('diag');out.hidden=false;const L2=['全台縣市檢查（✓有 ✗無 ⚠異常）'];const w=t=>{L2.push(t);out.textContent=L2.join('\n')};
   out.textContent=L2[0];
-  const r=await checkCities(CITIES.map(c=>c.k),l=>w(l));
+  const r=await checkCities(CITIES.map(c=>c.k),l=>w(l),true);
   if(!r){w('另一個檢查正在進行，請稍候再試');return}
-  w('—— 完成：'+r.ok+' 個縣市可以正常顯示 ——');
+  w('—— 完成：'+r.ok+' 個縣市有路邊或停車場資料 ——');
 });
 $('city').addEventListener('change',e=>{S.city=e.target.value;ls.set('lby_city',S.city);closeSet();
-  if(COV[S.city]&&COV[S.city].seg===false){delete COV[S.city];ls.set('lby_cov',{d:new Date().toDateString(),m:COV});S.loaded.delete(S.city);renderCov()}
+  if(COV[S.city]&&COV[S.city].seg===false){delete COV[S.city];ls.set('lby_cov',{ver:COV_VER,d:new Date().toDateString(),m:COV});S.loaded.delete(S.city);renderCov()}
   const c=CBY[S.city];S.sel=null;if(c)focusOn(c.c,15);else if(S.target||S.me)focusOn(S.target||S.me,17);refresh()});
 
 // ===== 定位、更新 =====
@@ -1062,8 +1170,9 @@ map.on('click',()=>{if(S.sel)closeDet()});
 // 地圖移動後：重畫；若移到別的縣市或進入單格層級，補抓資料
 let mvT;
 map.on('moveend',()=>{draw();clearTimeout(mvT);mvT=setTimeout(async()=>{
+  if(parkSrcs().some(x=>!S.apLoaded.has(srcKey(x))))return refresh();
   const ks=targetCities();
-  if(!S.loaded.has(ks[0]))return refresh();
+  if(ks[0]&&!S.loaded.has(ks[0]))return refresh();
   if(map.getZoom()>=SPOT_ZOOM&&!busy&&!cooling()){busy=true;try{await loadSpots();draw();spotHint()}catch(e){if(!String(e.message).startsWith('RATE'))status('單格資料：'+errText(e),5000)}finally{busy=false}}
 },1200)});
 
