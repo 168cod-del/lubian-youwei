@@ -52,6 +52,8 @@ button{cursor:pointer}
 .drop{margin-top:6px;background:var(--card);border-radius:18px;box-shadow:0 6px 24px #0004;max-height:min(60vh,460px);overflow-y:auto;padding:6px 0}
 .drop[hidden]{display:none}
 .drop h4{margin:8px 16px 2px;font-size:13px;color:var(--mute);font-weight:500}
+.drop h4.hrow{display:flex;align-items:center;justify-content:space-between;margin-right:8px}
+.drop h4 .clr{border:0;background:none;color:var(--blue);font-size:13px;padding:6px 8px;border-radius:14px}
 .fr{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 8px 6px 16px;border:0;background:none;text-align:start}
 .fr:active{background:var(--soft)}
 .fr .fi{flex:none;width:36px;height:36px;border-radius:18px;display:grid;place-items:center;background:var(--soft);font-size:17px;color:var(--blue)}
@@ -214,32 +216,35 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 if(!window.L){document.getElementById('status').textContent='地圖程式庫載入失敗，請重新整理或換個網路再試';}
 {
 // ===== 全台 22 縣市 =====
-// hint：TDX「ParkingSegment/City/{City}」Swagger 下拉選單列出的 11 個縣市＝有路段資料；
-// 不在清單上的縣市直接視為無資料（不再向 TDX 查詢；「檢查全台縣市」仍會重查，TDX 之後新增也查得到）。
-// 單格（spot）沒寫的，由「一鍵確認」自動查。
+// hint：2026-12-12 以實際 TDX 資料確認的結果（seg 路段剩餘／spot 單格／pk 路外停車場），第一次開啟就不用再確認。
+// 對照 TDX Swagger 官方清單：
+//  路邊 OnStreet ParkingSegment：臺北、新北、桃園、臺中、臺南、高雄、新竹縣、彰化、屏東、花蓮、澎湖
+//  路外 OffStreet ParkingAvailability：臺北、桃園、臺中、臺南、高雄、基隆、彰化、雲林、屏東、宜蘭、花蓮、金門（沒有新北）
+//  彰化在路外清單上，但確認時沒有即時資料，所以標無。
+// 標成 false 的不會再自動查詢；到 ⚙ 按「檢查全台縣市」會全部重查，TDX 之後有變動也查得到。
 const CITIES=[
- {k:'Keelung',n:'基隆市',c:[25.128,121.739],hint:{seg:false,spot:false}},
- {k:'Taipei',n:'臺北市',c:[25.047,121.535],hint:{seg:true,spot:true}},
- {k:'NewTaipei',n:'新北市',c:[25.012,121.465],hint:{seg:true,spot:true}},
- {k:'Taoyuan',n:'桃園市',c:[24.993,121.301],hint:{seg:true}},
- {k:'Hsinchu',n:'新竹市',c:[24.804,120.969],hint:{seg:false,spot:false}},
- {k:'HsinchuCounty',n:'新竹縣',c:[24.839,121.010],hint:{seg:true}},
- {k:'MiaoliCounty',n:'苗栗縣',c:[24.560,120.821],hint:{seg:false,spot:false}},
- {k:'Taichung',n:'臺中市',c:[24.148,120.674],hint:{seg:true,spot:true}},
- {k:'ChanghuaCounty',n:'彰化縣',c:[24.081,120.538],hint:{seg:true}},
- {k:'NantouCounty',n:'南投縣',c:[23.910,120.684],hint:{seg:false,spot:false}},
- {k:'YunlinCounty',n:'雲林縣',c:[23.708,120.431],hint:{seg:false,spot:false}},
- {k:'Chiayi',n:'嘉義市',c:[23.480,120.449],hint:{seg:false,spot:false}},
- {k:'ChiayiCounty',n:'嘉義縣',c:[23.459,120.293],hint:{seg:false,spot:false}},
- {k:'Tainan',n:'臺南市',c:[22.993,120.204],hint:{seg:true,spot:true}},
- {k:'Kaohsiung',n:'高雄市',c:[22.627,120.301],hint:{seg:true,spot:true}},
- {k:'PingtungCounty',n:'屏東縣',c:[22.672,120.488],hint:{seg:true,spot:true}},
- {k:'YilanCounty',n:'宜蘭縣',c:[24.757,121.753],hint:{seg:false,spot:false}},
- {k:'HualienCounty',n:'花蓮縣',c:[23.977,121.604],hint:{seg:true}},
- {k:'TaitungCounty',n:'臺東縣',c:[22.756,121.150],hint:{seg:false,spot:false}},
- {k:'PenghuCounty',n:'澎湖縣',c:[23.566,119.579],hint:{seg:true}},
- {k:'KinmenCounty',n:'金門縣',c:[24.432,118.318],hint:{seg:false,spot:false}},
- {k:'LienchiangCounty',n:'連江縣',c:[26.158,119.951],hint:{seg:false,spot:false}}];
+ {k:'Keelung',n:'基隆市',c:[25.128,121.739],hint:{seg:false,spot:false,pk:true}},
+ {k:'Taipei',n:'臺北市',c:[25.047,121.535],hint:{seg:true,spot:true,pk:true}},
+ {k:'NewTaipei',n:'新北市',c:[25.012,121.465],hint:{seg:true,spot:true,pk:false}},
+ {k:'Taoyuan',n:'桃園市',c:[24.993,121.301],hint:{seg:true,spot:false,pk:true}},
+ {k:'Hsinchu',n:'新竹市',c:[24.804,120.969],hint:{seg:false,spot:false,pk:false}},
+ {k:'HsinchuCounty',n:'新竹縣',c:[24.839,121.010],hint:{seg:true,spot:true,pk:false}},
+ {k:'MiaoliCounty',n:'苗栗縣',c:[24.560,120.821],hint:{seg:false,spot:false,pk:false}},
+ {k:'Taichung',n:'臺中市',c:[24.148,120.674],hint:{seg:true,spot:true,pk:true}},
+ {k:'ChanghuaCounty',n:'彰化縣',c:[24.081,120.538],hint:{seg:true,spot:false,pk:false}},
+ {k:'NantouCounty',n:'南投縣',c:[23.910,120.684],hint:{seg:false,spot:false,pk:false}},
+ {k:'YunlinCounty',n:'雲林縣',c:[23.708,120.431],hint:{seg:false,spot:false,pk:true}},
+ {k:'Chiayi',n:'嘉義市',c:[23.480,120.449],hint:{seg:false,spot:false,pk:false}},
+ {k:'ChiayiCounty',n:'嘉義縣',c:[23.459,120.293],hint:{seg:false,spot:false,pk:false}},
+ {k:'Tainan',n:'臺南市',c:[22.993,120.204],hint:{seg:true,spot:true,pk:true}},
+ {k:'Kaohsiung',n:'高雄市',c:[22.627,120.301],hint:{seg:true,spot:true,pk:true}},
+ {k:'PingtungCounty',n:'屏東縣',c:[22.672,120.488],hint:{seg:true,spot:true,pk:true}},
+ {k:'YilanCounty',n:'宜蘭縣',c:[24.757,121.753],hint:{seg:false,spot:false,pk:true}},
+ {k:'HualienCounty',n:'花蓮縣',c:[23.977,121.604],hint:{seg:true,spot:false,pk:true}},
+ {k:'TaitungCounty',n:'臺東縣',c:[22.756,121.150],hint:{seg:false,spot:false,pk:false}},
+ {k:'PenghuCounty',n:'澎湖縣',c:[23.566,119.579],hint:{seg:true,spot:false,pk:false}},
+ {k:'KinmenCounty',n:'金門縣',c:[24.432,118.318],hint:{seg:false,spot:false,pk:true}},
+ {k:'LienchiangCounty',n:'連江縣',c:[26.158,119.951],hint:{seg:false,spot:false,pk:false}}];
 const CBY=Object.fromEntries(CITIES.map(c=>[c.k,c]));
 const API='https://tdx.transportdata.tw/api/basic/v1/Parking/OnStreet/';
 const AUTH='https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token';
@@ -582,7 +587,7 @@ S.parks=new Map();S.apLoaded=new Set();S.apAvailAt={};
 const srcKey=x=>(x.t==='Airport'?'AP_':'PK_')+x.k;
 const srcNo=x=>COV[srcKey(x)]&&COV[srcKey(x)].seg===false;
 const apNo=k=>srcNo({t:'Airport',k});
-const pkOf=k=>{const m=COV['PK_'+k];return m?m.seg:undefined};   // 縣市停車場：true／false／undefined
+const pkOf=k=>{const m=COV['PK_'+k];return m&&m.seg!==undefined?m.seg:((CBY[k]||{}).hint||{}).pk};   // 縣市停車場：true／false／undefined
 function parkPos(r){
   const P=r.CarParkPosition||r.Position;
   if(P){const la=+P.PositionLat,lo=+P.PositionLon;if(inTW(la,lo))return[la,lo];if(inTW(lo,la))return[lo,la]}
@@ -929,7 +934,8 @@ function renderDrop(){
      <button class="ed" data-edit="${esc(f.id)}" aria-label="編輯 ${esc(f.name)}">✎</button></div>`).join('');
   if(!typingQ)h+=miss.map(k=>`<button class="fr" data-addk="${k}"><span class="fi">${KIND[k].i}</span><span class="ft"><b>設定${KIND[k].n}</b><small>點一下就能直接查${KIND[k].n}附近的車位</small></span></button>`).join('');
   if(!typingQ)h+=`<button class="fr add" data-addk="other"><span class="fi">＋</span><span class="ft"><b>新增地點</b></span></button>`;
-  if(rc.length)h+='<h4>最近搜尋</h4>'+rc.map((r,i)=>`<button class="fr" data-rc="${i}"><span class="fi">↺</span><span class="ft"><b>${esc(r.q)}</b></span></button>`).join('');
+  if(rc.length)h+='<h4 class="hrow">最近搜尋<button class="clr" data-rcclr>全部清除</button></h4>'+rc.map((r,i)=>`<div class="fr" role="button" tabindex="0" data-rc="${i}"><span class="fi">↺</span><span class="ft"><b>${esc(r.q)}</b></span>
+     <button class="ed" data-rcdel="${i}" aria-label="刪除 ${esc(r.q)}">✕</button></div>`).join('');
   $('drop').innerHTML=h;$('drop')._rc=rc;
 }
 function openDrop(){renderDrop();$('drop').hidden=false}
@@ -945,9 +951,13 @@ $('drop').addEventListener('click',e=>{
   const sg=e.target.closest('[data-sg]');if(sg){const x=SUG.list[+sg.dataset.sg];if(x){
     ls.set('lby_recent2',[{q:x.name,pos:x.pos},...ls.get('lby_recent2',[]).filter(r=>r.q!==x.name)].slice(0,6));
     goPlace(x.pos,x.name,x.name)}return}
+  // 刪除單筆／全部清除最近搜尋（清單保持開著）
+  const del=e.target.closest('[data-rcdel]');if(del){e.stopPropagation();const r=$('drop')._rc[+del.dataset.rcdel];
+    if(r){ls.set('lby_recent2',ls.get('lby_recent2',[]).filter(x=>x.q!==r.q));renderDrop();status('已刪除「'+r.q+'」',2000)}return}
+  if(e.target.closest('[data-rcclr]')){e.stopPropagation();ls.set('lby_recent2',[]);renderDrop();status('已清除最近搜尋',2000);return}
   const rc=e.target.closest('[data-rc]');if(rc){const r=$('drop')._rc[+rc.dataset.rc];if(r)goPlace(r.pos,r.q,r.q)}
 });
-$('drop').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-go]'))e.target.click()});
+$('drop').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[data-go],[data-rc]'))e.target.click()});
 document.addEventListener('pointerdown',e=>{if(!$('drop').hidden&&!e.target.closest('.bar'))closeDrop()});
 $('addrX').addEventListener('click',()=>{clearTarget();closeDrop();if(!S.sel)renderList()});
 $('btnStar').addEventListener('click',()=>{const f=favAt(S.target);
@@ -1078,6 +1088,20 @@ $('btnDiag').addEventListener('click',async()=>{
   // 畫面內各路段：剩餘數與綠點數對照
   const vis=[...S.segs.values()].filter(s=>s.pos&&b.contains(s.pos)).map(s=>({s,v:segAv(s),st:spotStats(s.id)})).filter(x=>x.st.n).slice(0,8);
   if(vis.length){w('—— 畫面內路段：剩餘數 vs 綠點 ——');for(const x of vis)w(x.s.name+'：剩'+(x.v?x.v.f:'?')+'／總'+(x.v?x.v.t:'?')+'　綠'+x.st.free+' 紅'+x.st.used+' 灰'+x.st.other)}
+  // 路外停車場：直接看原始回應（不經過「無資料」判定），找出為什麼沒有資料
+  w('—— 路外停車場（'+cn+'）——');
+  const raw=async(path)=>{
+    try{const t=await token();
+      const r=await tdxFetch(PK_API+path+(path.includes('?')?'&':'?')+'$format=JSON&$top=3',{headers:{authorization:'Bearer '+t}});
+      const txt=await r.text();let n='?';
+      try{const j=JSON.parse(txt);const a=Array.isArray(j)?j:Object.values(j).find(Array.isArray);n=a?a.length:'?';
+        return 'HTTP '+r.status+'，'+n+' 筆'+(a&&a[0]?'\n  範例：'+JSON.stringify(a[0]).slice(0,250):'\n  回應：'+txt.slice(0,200))}
+      catch(e){return 'HTTP '+r.status+'\n  回應：'+txt.slice(0,200)}
+    }catch(e){return '失敗：'+errText(e)+(e instanceof TypeError?'（瀏覽器看不到錯誤代碼，可能是 TDX 回錯誤但沒附跨站許可）':'')}
+  };
+  w('CarPark（停車場基本資料）：'+await raw('CarPark/City/'+k));
+  w('ParkingAvailability（剩餘車位）：'+await raw('ParkingAvailability/City/'+k));
+  delete COV['PK_'+k];ls.set('lby_cov',{ver:COV_VER,d:new Date().toDateString(),m:COV});S.apLoaded.delete('PK_'+k);renderCov();
   w('—— 已清除'+cn+'的判定，關閉設定後會重新載入 ——');
   refresh(true);
 });
